@@ -26,6 +26,8 @@ export type ApiErrorCode =
   | 'MAIN_PC_ONLY'
   | 'CSRF'
   | 'NETWORK_NOT_ALLOWED'
+  | 'APPROVAL_REQUIRED'
+  | 'WRONG_PIN'
   | 'INTERNAL';
 
 export interface LicenceInfo {
@@ -107,6 +109,10 @@ export type ServerEvent =
   | { type: 'devices.changed' }
   | { type: 'settings.changed' }
   | { type: 'data.changed'; topics: DataTopic[] }
+  /** To the Admins: a User asks for approval (FR-A4). */
+  | { type: 'approval.requested'; id: number; summary: string; requestedBy: string }
+  /** To the User who asked. */
+  | { type: 'approval.decided'; id: number; approved: boolean }
   | { type: 'session.ended'; reason: 'signed_out' | 'device_removed' | 'user_changed' | 'password_changed' };
 
 // ---- Master data (Phase 2) ----
@@ -128,7 +134,12 @@ export type DataTopic =
   | 'purchases'
   | 'payables'
   | 'damage'
-  | 'stock-counts';
+  | 'stock-counts'
+  | 'sales'
+  | 'deliveries'
+  | 'returns'
+  | 'approvals'
+  | 'day-close';
 
 export interface CurrencyRef {
   code: string;

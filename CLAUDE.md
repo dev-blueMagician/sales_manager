@@ -32,10 +32,17 @@ a reference only; no code is shared.
     to suppliers (credit note or refund), reversals, supplier accounts and statements, payments due on Home
   - damaged goods with the Admin's decision, stock counts with scanning, stock on hand with low stock
 
-  Not done: the *(Should)* barcode labels, moved to Phase 4. 137 unit and API tests and 4 browser tests pass.
+  Not done: the *(Should)* barcode labels, moved to Phase 4. Committed.
+- 2026-11-28: Phase 4 (selling) done:
+  - the sale screen (F2 item, F4 customer, F9 complete): discounts shared over the lines, split payments in
+    several currencies with change, damaged items at their lower price, selling short with approval
+  - deliveries with cash on delivery and courier handovers, failed deliveries, voids
+  - customer returns (with or without the sale) and exchanges
+  - receipts, barcode labels, approvals by PIN or by request to the Admin's PC, the day close, the User's home
+
+  Not done: the *(Could)* hold a sale and store credit. 157 unit and API tests and 5 browser tests pass.
   ESLint isn't set up yet; `tsc` runs strict.
-- Next: Phase 4 (selling: the sale screen, deliveries and COD, customer returns and exchanges, receipts, approvals,
-  day close).
+- Next: the clerk trial of the sale screen (needs the store), then Phase 5 (consignment and e-shops).
 - Commit only when the user asks.
 
 ## Toolchain
@@ -58,7 +65,8 @@ a reference only; no code is shared.
 - Foreground `sleep` isn't available in the Bash tool; to wait for a server, use `curl --retry-connrefused`.
 - Editing from the shell: backticks inside a double-quoted `node -e "..."` are run by bash, and a replacement string
   for JavaScript's `replace` treats `$'`, `` $` `` and `$&` specially. Put edit scripts in a file (or use the Edit
-  tool), and pass replacements as functions: `s.replace(a, () => b)`.
+  tool), and pass replacements as functions: `s.replace(a, () => b)`. A heredoc in the Bash tool can lose
+  backslashes, so write edit scripts with the Write tool.
 - Development data is in dot folders (`.data`, `.data-e2e`), and the API tests put theirs in one too: Express's
   `res.sendFile` refuses dot folders unless given `dotfiles: 'allow'`.
 
@@ -66,10 +74,10 @@ a reference only; no code is shared.
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV), API types (`api.ts`, `stockApi.ts`). Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
 | `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input), `pages/`, `locales/en.json` |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`), `pages/` (`selling/` for the sale screen and the rest of Phase 4), `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
@@ -87,7 +95,16 @@ a reference only; no code is shared.
 - Stock only changes through `services/stock.ts` (`receiveStock`, `issueStock`, `transferStock`,
   `reverseMovements`); triggers keep `stock_levels` and `stock_values` equal to `stock_movements`. Money in and out
   of accounts only through `addAccountEntry`. Ledgers, document lines and the audit log are insert-only; documents
-  are corrected by reversing. `stockAndBuying.test.ts` checks the invariants after each scenario: keep doing that.
+  are corrected by reversing. `stockAndBuying.test.ts` and `selling.test.ts` check the invariants after each
+  scenario (stock equals the ledger; each sale's payments and cash on delivery equal its total): keep doing that.
+- Sale money goes through `recordMoney` (`services/sales.ts`) into `sale_payments`, which is insert-only and signed:
+  change, refunds, voids and failed deliveries are rows of their own.
+- Approvals (FR-A4): a service that needs one calls `useApproval` inside its saving transaction, so an approval is
+  used up only when the action is saved. Without one, the server answers 403 `APPROVAL_REQUIRED` with
+  `{ kind, value, subjectId }`, and the browser wraps the call in `useApprovals().run((ids) => ...)`, which asks
+  for the PIN or sends the request and then tries again.
+- Screens the clerk uses may only call endpoints open to Users. `/money-accounts` is the Admin's, so the sale and
+  return screens take the cash currencies from `/currencies`: each active currency has its own drawer.
 - In the browser, a form's defaults that come from a query must be set when the data arrives (the form only reads
   `initialValues` once); the default currency comes from the status's `homeCurrency`, which is always loaded.
 - Live updates: a change broadcasts `data.changed` with its topics; each topic is the first part of the browser's
@@ -95,7 +112,9 @@ a reference only; no code is shared.
 - All screen text goes through i18next (`packages/web/src/locales/en.json`). Every antd `Form` has a unique `name`,
   so field ids don't collide between forms on one page. In browser tests, a button's name includes its icon
   ("plus Add"), a Select showing a value needs `click({ force: true })`, and antd's controlled checkboxes need
-  `click()` then `expect(...).toBeChecked()` rather than `check()`. Shared helpers are in `e2e/helpers.ts`.
+  `click()` then `expect(...).toBeChecked()` rather than `check()`. An antd Drawer is a `dialog` too, so find a
+  modal by its name (`getByRole('dialog', { name })`) and a drawer's buttons through `.ant-drawer`. Shared helpers
+  are in `e2e/helpers.ts`.
 - The app makes no internet calls. The real vendor private key is never committed; replace the mock pair
   (`packages/licence/src/vendorPublicKey.ts`) before the app goes to a store.
 - Each phase ends with its tests passing; commit only when the user asks.

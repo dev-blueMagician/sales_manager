@@ -10,6 +10,8 @@ const KEYS: Record<ServerEvent['type'], string[][]> = {
   'session.ended': [['status']],
   // Each topic is the first part of its queries' keys (data.ts); the home currency is also in the status.
   'data.changed': [],
+  'approval.requested': [['approvals']],
+  'approval.decided': [['approvals']],
 };
 
 export function useServerEvents(sessionKey: string | null): void {

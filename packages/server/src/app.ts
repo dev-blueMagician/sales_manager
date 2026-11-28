@@ -17,6 +17,7 @@ import { listRoutes } from './routes/lists';
 import { moneyRoutes } from './routes/money';
 import { partnerRoutes } from './routes/partners';
 import { productRoutes } from './routes/products';
+import { sellingRoutes } from './routes/selling';
 import { stockRoutes } from './routes/stock';
 import { systemRoutes } from './routes/system';
 
@@ -50,6 +51,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(customerRoutes(deps));
   api.use(stockRoutes(deps));
   api.use(buyingRoutes(deps));
+  api.use(sellingRoutes(deps));
   api.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'There is no such API call.')));
   app.use('/api', api);
 

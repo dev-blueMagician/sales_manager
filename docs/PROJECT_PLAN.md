@@ -11,8 +11,11 @@ Building started on 2026-11-27.
   opening stock it also needs.
 - Phase 3 was done on 2026-11-28, with the import, the extra costs on purchases and the low stock list. The
   *(Should)* barcode labels move to Phase 4, with the receipts and their printing.
-- 137 unit and API tests and 4 browser tests pass.
-- Next: Phase 4.
+- Phase 4 was done on 2026-11-28, with the *(Should)* receipts, approvals, day close and barcode labels. Not built:
+  the *(Could)* holding of a sale and store credit. The browser test works through the whole day at the counter
+  that "Done when" asks for.
+- 157 unit and API tests and 5 browser tests pass.
+- Next: the clerk trial of the sale screen (it needs the store), then Phase 5.
 
 ## 1. Approach
 

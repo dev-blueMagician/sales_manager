@@ -148,3 +148,205 @@ body {
     background: #fff;
   }
 }
+
+/* ---- Sale screen ---- */
+.sale-totals {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+}
+
+.sale-totals > :nth-child(even) {
+  text-align: right;
+}
+
+.sale-total-label,
+.sale-total-value {
+  font-size: 20px;
+  margin-top: 4px;
+}
+
+.sale-due {
+  color: #d4380d;
+}
+
+.sale-change {
+  color: #389e0d;
+  font-size: 18px;
+}
+
+/* ---- Receipts (FR-S7) ---- */
+.receipt {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  color: #000;
+  background: #fff;
+  line-height: 1.35;
+}
+
+.receipt-80mm {
+  width: 72mm;
+}
+
+.receipt-a4 {
+  width: 150mm;
+  font-size: 13px;
+}
+
+.receipt-head {
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.receipt-store {
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.receipt-meta {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed #000;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+
+.receipt-lines {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0;
+}
+
+.receipt-lines td {
+  vertical-align: top;
+  padding: 2px 0;
+}
+
+.receipt-amount {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 8px !important;
+}
+
+.receipt-small {
+  font-size: 11px;
+}
+
+.receipt-total {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: bold;
+  border-top: 1px dashed #000;
+  border-bottom: 1px dashed #000;
+  padding: 4px 0;
+}
+
+.receipt-policy,
+.receipt-foot {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+}
+
+.receipt-preview {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  background: #f5f5f5;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.receipt-preview .receipt {
+  padding: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+/* ---- Labels (FR-G11) ---- */
+.label-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.label {
+  box-sizing: border-box;
+  width: 50mm;
+  height: 30mm;
+  padding: 1.5mm 2mm;
+  border: 1px dashed #ccc;
+  overflow: hidden;
+  text-align: center;
+  background: #fff;
+  color: #000;
+  font-family: Arial, sans-serif;
+}
+
+.label-sheet-a4 {
+  width: 190mm;
+  gap: 0;
+}
+
+.label-sheet-a4 .label {
+  width: 63.3mm;
+  height: 33.9mm;
+}
+
+.label-title {
+  font-size: 10px;
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.label-variant,
+.label-sku {
+  font-size: 9px;
+}
+
+.label-price {
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.label svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.label-preview {
+  max-height: 60vh;
+  overflow: auto;
+  background: #f5f5f5;
+  padding: 8px;
+}
+
+/* ---- Printing: only the print area goes to paper ---- */
+.print-area {
+  display: none;
+}
+
+@media print {
+  body.printing > *:not(.print-area) {
+    display: none !important;
+  }
+
+  body.printing .print-area {
+    display: block !important;
+  }
+
+  body.printing .label {
+    border: none;
+    page-break-inside: avoid;
+  }
+
+  body.printing .print-labels .label-sheet {
+    display: block;
+  }
+
+  body.printing .print-labels .label {
+    page-break-after: always;
+  }
+}

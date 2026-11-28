@@ -373,6 +373,7 @@ export function PurchasePage() {
                 {t('payments.pay')}
               </Button>
             )}
+            {!data.reversed && <Button onClick={() => navigate(`/stock/labels?purchase=${data.id}`)}>{t('labels.forPurchase')}</Button>}
             {!data.reversed && returnable && <Button onClick={() => navigate(`/supplier-returns/new?purchase=${data.id}`)}>{t('returns.returnGoods')}</Button>}
             {!data.reversed && <ReverseButton what={data.number} blockedBecause={data.reverseBlock} onReverse={(reason) => api.post(`/purchases/${data.id}/reverse`, { reason }).then(() => purchase.refetch())} />}
           </>

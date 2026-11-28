@@ -590,6 +590,193 @@ const STOCK_AND_BUYING = `
   ${insertOnly('stock_adjustment_lines', 'Adjustment lines')}
 `;
 
+/**
+ * 4: selling (Phase 4): sales with their lines, payments and deliveries, courier handovers, customer returns and
+ * refunds, approvals and day closes. Lines keep their prices and costs as they were (the snapshot rule).
+ */
+const SELLING = `
+  CREATE TABLE sales (
+    id             INTEGER PRIMARY KEY,
+    number         TEXT NOT NULL UNIQUE,
+    sale_date      TEXT NOT NULL,
+    channel        TEXT NOT NULL CHECK (channel IN ('store', 'delivery', 'eshop')),
+    eshop_id       INTEGER REFERENCES eshops (id),
+    eshop_order_no TEXT,
+    customer_id    INTEGER REFERENCES customers (id),
+    height_cm      INTEGER NOT NULL CHECK (height_cm BETWEEN 40 AND 250),
+    weight_kg      INTEGER NOT NULL CHECK (weight_kg BETWEEN 2 AND 300),
+    list_total     INTEGER NOT NULL CHECK (list_total >= 0),
+    goods_total    INTEGER NOT NULL CHECK (goods_total >= 0),
+    discount_total INTEGER NOT NULL,
+    delivery_fee   INTEGER NOT NULL DEFAULT 0 CHECK (delivery_fee >= 0),
+    total          INTEGER NOT NULL CHECK (total = goods_total + delivery_fee),
+    cod_amount     INTEGER NOT NULL DEFAULT 0 CHECK (cod_amount >= 0),
+    note           TEXT,
+    status         TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'voided', 'failed')),
+    voided_at      TEXT,
+    voided_by      INTEGER REFERENCES users (id),
+    void_reason    TEXT,
+    ${MADE},
+    CHECK ((channel = 'eshop') = (eshop_id IS NOT NULL))
+  ) STRICT;
+  CREATE INDEX sales_date ON sales (sale_date);
+  CREATE INDEX sales_customer ON sales (customer_id);
+  CREATE INDEX sales_created_by ON sales (created_by, sale_date);
+
+  CREATE TABLE sale_lines (
+    id               INTEGER PRIMARY KEY,
+    sale_id          INTEGER NOT NULL REFERENCES sales (id),
+    variant_id       INTEGER NOT NULL REFERENCES variants (id),
+    title            TEXT NOT NULL,
+    sku              TEXT NOT NULL,
+    size_name        TEXT,
+    colour_name      TEXT,
+    quantity         INTEGER NOT NULL CHECK (quantity > 0),
+    list_price       INTEGER NOT NULL CHECK (list_price >= 0),
+    unit_price       INTEGER NOT NULL CHECK (unit_price >= 0),
+    line_discount    INTEGER NOT NULL CHECK (line_discount >= 0),
+    sale_discount    INTEGER NOT NULL CHECK (sale_discount >= 0),
+    net              INTEGER NOT NULL CHECK (net = quantity * unit_price - line_discount - sale_discount),
+    cost             INTEGER NOT NULL,
+    consignor_id     INTEGER REFERENCES suppliers (id),
+    payout           INTEGER NOT NULL DEFAULT 0 CHECK (payout >= 0),
+    damage_report_id INTEGER REFERENCES damage_reports (id),
+    oversold         INTEGER NOT NULL DEFAULT 0 CHECK (oversold IN (0, 1)),
+    for_name         TEXT,
+    for_height_cm    INTEGER,
+    for_weight_kg    INTEGER
+  ) STRICT;
+  CREATE INDEX sale_lines_sale ON sale_lines (sale_id);
+  CREATE INDEX sale_lines_variant ON sale_lines (variant_id);
+  ${insertOnly('sale_lines', 'Sale lines')}
+
+  -- Money of a sale or a return: payments in, change and refunds out, cash on delivery, and exchange credit.
+  -- amount is in currency_code, signed (+ in, - out); home_amount is the same in the home currency.
+  CREATE TABLE sale_payments (
+    id            INTEGER PRIMARY KEY,
+    sale_id       INTEGER REFERENCES sales (id),
+    return_id     INTEGER,
+    kind          TEXT NOT NULL CHECK (kind IN ('payment', 'change', 'cod', 'exchange', 'refund', 'void', 'failed')),
+    method_id     INTEGER REFERENCES payment_methods (id),
+    account_id    INTEGER REFERENCES money_accounts (id),
+    currency_code TEXT NOT NULL REFERENCES currencies (code),
+    amount        INTEGER NOT NULL,
+    rate          INTEGER NOT NULL CHECK (rate > 0),
+    home_amount   INTEGER NOT NULL,
+    business_date TEXT NOT NULL,
+    ${MADE},
+    CHECK (sale_id IS NOT NULL OR return_id IS NOT NULL)
+  ) STRICT;
+  CREATE INDEX sale_payments_sale ON sale_payments (sale_id);
+  CREATE INDEX sale_payments_return ON sale_payments (return_id);
+  CREATE INDEX sale_payments_date ON sale_payments (business_date);
+  ${insertOnly('sale_payments', 'Payments')}
+
+  CREATE TABLE deliveries (
+    id           INTEGER PRIMARY KEY,
+    sale_id      INTEGER NOT NULL UNIQUE REFERENCES sales (id),
+    address      TEXT NOT NULL,
+    phone        TEXT NOT NULL,
+    courier_id   INTEGER REFERENCES couriers (id),
+    fee          INTEGER NOT NULL DEFAULT 0 CHECK (fee >= 0),
+    courier_cost INTEGER NOT NULL DEFAULT 0 CHECK (courier_cost >= 0),
+    cod_amount   INTEGER NOT NULL DEFAULT 0 CHECK (cod_amount >= 0),
+    status       TEXT NOT NULL CHECK (status IN ('waiting', 'out', 'delivered', 'failed', 'cancelled')),
+    out_at       TEXT,
+    done_at      TEXT,
+    fail_reason  TEXT,
+    note         TEXT,
+    ${MADE},
+    CHECK (status IN ('waiting', 'cancelled') OR courier_id IS NOT NULL)
+  ) STRICT;
+  CREATE INDEX deliveries_status ON deliveries (status);
+  CREATE INDEX deliveries_courier ON deliveries (courier_id, status);
+
+  -- Cash a courier collected on delivery, handed over to the store (FR-S12).
+  CREATE TABLE courier_handovers (
+    id            INTEGER PRIMARY KEY,
+    number        TEXT NOT NULL UNIQUE,
+    courier_id    INTEGER NOT NULL REFERENCES couriers (id),
+    handover_date TEXT NOT NULL,
+    account_id    INTEGER REFERENCES money_accounts (id),
+    cash_amount   INTEGER NOT NULL CHECK (cash_amount >= 0),
+    fees_kept     INTEGER NOT NULL CHECK (fees_kept >= 0),
+    note          TEXT,
+    ${MADE},
+    CHECK (cash_amount + fees_kept > 0),
+    CHECK ((cash_amount = 0) = (account_id IS NULL))
+  ) STRICT;
+  ${insertOnly('courier_handovers', 'Handovers')}
+
+  CREATE TABLE customer_returns (
+    id               INTEGER PRIMARY KEY,
+    number           TEXT NOT NULL UNIQUE,
+    sale_id          INTEGER REFERENCES sales (id),
+    customer_id      INTEGER REFERENCES customers (id),
+    return_date      TEXT NOT NULL,
+    reason_id        INTEGER NOT NULL REFERENCES return_reasons (id),
+    -- The value of the goods brought back, in the home currency.
+    credit           INTEGER NOT NULL CHECK (credit >= 0),
+    exchange_sale_id INTEGER REFERENCES sales (id),
+    note             TEXT,
+    ${MADE}
+  ) STRICT;
+  CREATE INDEX customer_returns_sale ON customer_returns (sale_id);
+
+  CREATE TABLE return_lines (
+    id               INTEGER PRIMARY KEY,
+    return_id        INTEGER NOT NULL REFERENCES customer_returns (id),
+    sale_line_id     INTEGER REFERENCES sale_lines (id),
+    variant_id       INTEGER NOT NULL REFERENCES variants (id),
+    quantity         INTEGER NOT NULL CHECK (quantity > 0),
+    condition        TEXT NOT NULL CHECK (condition IN ('resell', 'damaged')),
+    refund           INTEGER NOT NULL CHECK (refund >= 0),
+    cost             INTEGER NOT NULL,
+    payout           INTEGER NOT NULL DEFAULT 0,
+    damage_report_id INTEGER REFERENCES damage_reports (id)
+  ) STRICT;
+  CREATE INDEX return_lines_sale_line ON return_lines (sale_line_id);
+  ${insertOnly('return_lines', 'Return lines')}
+
+  -- Approvals by the Admin (FR-A4): by PIN on the User's screen, or asked for and decided on the Admin's PC.
+  CREATE TABLE approvals (
+    id               INTEGER PRIMARY KEY,
+    kind             TEXT NOT NULL CHECK (kind IN ('discount', 'oversell', 'void', 'return', 'cash_difference')),
+    subject_id       INTEGER,
+    value            INTEGER NOT NULL DEFAULT 0,
+    summary          TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined')),
+    via              TEXT NOT NULL CHECK (via IN ('pin', 'request')),
+    requested_by     INTEGER NOT NULL REFERENCES users (id),
+    requested_device INTEGER REFERENCES devices (id),
+    decided_by       INTEGER REFERENCES users (id),
+    decided_at       TEXT,
+    note             TEXT,
+    used_at          TEXT,
+    created_at       TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX approvals_pending ON approvals (status) WHERE status = 'pending';
+
+  CREATE TABLE day_closes (
+    id          INTEGER PRIMARY KEY,
+    close_date  TEXT NOT NULL,
+    note        TEXT,
+    sales_count INTEGER NOT NULL,
+    sales_total INTEGER NOT NULL,
+    approval_id INTEGER REFERENCES approvals (id),
+    ${MADE}
+  ) STRICT;
+  CREATE INDEX day_closes_date ON day_closes (close_date);
+
+  CREATE TABLE day_close_counts (
+    day_close_id INTEGER NOT NULL REFERENCES day_closes (id),
+    account_id   INTEGER NOT NULL REFERENCES money_accounts (id),
+    expected     INTEGER NOT NULL,
+    counted      INTEGER NOT NULL,
+    PRIMARY KEY (day_close_id, account_id)
+  ) STRICT, WITHOUT ROWID;
+`;
+
 export const migrations: string[] = [
   // 1: foundation (Phase 1)
   `
@@ -677,4 +864,5 @@ export const migrations: string[] = [
   `,
   MASTER_DATA,
   STOCK_AND_BUYING,
+  SELLING,
 ];

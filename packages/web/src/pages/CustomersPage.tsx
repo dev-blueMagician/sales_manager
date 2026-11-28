@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Checkbox, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { GENDERS, HEIGHT_CM, WEIGHT_KG, type CustomerDetail, type CustomerListResponse, type CustomerSummary, type Gender } from '@sm/shared';
 import { api } from '../api';
@@ -18,7 +19,8 @@ export function CustomersPage() {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [open, setOpen] = useState<number | 'new' | null>(null);
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<number | 'new' | null>(params.get('open') ? Number(params.get('open')) : null);
   const customers = useQuery({
     queryKey: ['customers', 'list', search, page],
     queryFn: () => api.get<CustomerListResponse>(`/customers?${new URLSearchParams({ search, page: String(page), pageSize: String(PAGE_SIZE) })}`),

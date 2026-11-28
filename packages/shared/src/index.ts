@@ -7,3 +7,5 @@ export * from './catalogue';
 export * from './stock';
 export * from './stockApi';
 export * from './importing';
+export * from './selling';
+export * from './sellingApi';

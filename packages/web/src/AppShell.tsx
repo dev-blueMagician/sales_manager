@@ -1,7 +1,9 @@
 import {
   AuditOutlined,
   BankOutlined,
+  BarcodeOutlined,
   CarOutlined,
+  ContainerOutlined,
   CreditCardOutlined,
   DesktopOutlined,
   DollarOutlined,
@@ -13,9 +15,12 @@ import {
   HomeOutlined,
   KeyOutlined,
   LockOutlined,
+  ProfileOutlined,
   LogoutOutlined,
   OrderedListOutlined,
   RollbackOutlined,
+  ScheduleOutlined,
+  ShoppingOutlined,
   ShoppingCartOutlined,
   WalletOutlined,
   SettingOutlined,
@@ -30,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { StatusResponse } from '@sm/shared';
 import { api, refreshStatus } from './api';
+import { ApprovalsInbox } from './components/Approvals';
 import { CustomersPage } from './pages/CustomersPage';
 import { EshopsPage } from './pages/EshopsPage';
 import { HomePage } from './pages/HomePage';
@@ -51,7 +57,14 @@ import { SupplierPaymentsPage } from './pages/buying/PaymentsPages';
 import { NewPurchasePage, PurchasePage, PurchasesPage } from './pages/buying/PurchasesPages';
 import { NewReturnPage, SupplierReturnsPage } from './pages/buying/ReturnsPages';
 import { SupplierAccountPage } from './pages/buying/SupplierAccountPage';
+import { DayClosePage } from './pages/selling/DayClosePage';
+import { DeliveriesPage } from './pages/selling/DeliveriesPage';
+import { ReturnsPage } from './pages/selling/ReturnsPage';
+import { SalePage } from './pages/selling/SalePage';
+import { SalesPage } from './pages/selling/SalesPage';
+import { SalesSettingsPage } from './pages/settings/SalesSettingsPage';
 import { CountPage, CountsPage } from './pages/stock/CountsPage';
+import { LabelsPage } from './pages/stock/LabelsPage';
 import { DamagedPage, OpeningStockPage, StockPage } from './pages/stock/StockPages';
 import { lockNow } from './useIdleLock';
 
@@ -65,6 +78,18 @@ export function AppShell({ status }: { status: StatusResponse }) {
 
   const items: MenuProps['items'] = [
     { key: '/', icon: <HomeOutlined />, label: t('shell.home') },
+    { key: '/sale', icon: <ShoppingOutlined />, label: t('shell.newSale') },
+    {
+      key: 'selling',
+      icon: <ProfileOutlined />,
+      label: t('shell.selling'),
+      children: [
+        { key: '/sales', icon: <ProfileOutlined />, label: t('shell.sales') },
+        { key: '/returns', icon: <RollbackOutlined />, label: t('shell.returns') },
+        { key: '/deliveries', icon: <CarOutlined />, label: t('shell.deliveries') },
+        { key: '/day-close', icon: <ScheduleOutlined />, label: t('shell.dayClose') },
+      ],
+    },
     { key: '/products', icon: <SkinOutlined />, label: t('shell.products') },
     {
       key: 'stock',
@@ -77,6 +102,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
           ? [
               { key: '/stock/counts', icon: <FileDoneOutlined />, label: t('shell.counts') },
               { key: '/stock/opening', icon: <OrderedListOutlined />, label: t('shell.opening') },
+              { key: '/stock/labels', icon: <BarcodeOutlined />, label: t('shell.labels') },
             ]
           : []),
       ],
@@ -103,6 +129,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
             children: [
               { key: '/settings/store', icon: <ShopOutlined />, label: t('shell.store') },
               { key: '/settings/lists', icon: <OrderedListOutlined />, label: t('shell.lists') },
+              { key: '/settings/selling', icon: <ContainerOutlined />, label: t('shell.sellingSettings') },
               { key: '/settings/currencies', icon: <DollarOutlined />, label: t('shell.currencies') },
               { key: '/settings/payment-methods', icon: <CreditCardOutlined />, label: t('shell.paymentMethods') },
               { key: '/settings/money-accounts', icon: <BankOutlined />, label: t('shell.moneyAccounts') },
@@ -143,6 +170,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
         <Layout.Header className="app-header">
           <Typography.Text type="secondary">{t('app.name')}</Typography.Text>
           <Space size="middle">
+            {isAdmin && <ApprovalsInbox />}
             <Tag icon={<DesktopOutlined />}>{t('shell.device', { name: status.device.name })}</Tag>
             <Space size={4}>
               <UserOutlined />
@@ -164,6 +192,11 @@ export function AppShell({ status }: { status: StatusResponse }) {
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/products/:id" element={<ProductPage />} />
             <Route path="/customers" element={<CustomersPage />} />
+            <Route path="/sale" element={<SalePage />} />
+            <Route path="/sales" element={<SalesPage />} />
+            <Route path="/returns" element={<ReturnsPage />} />
+            <Route path="/deliveries" element={<DeliveriesPage />} />
+            <Route path="/day-close" element={<DayClosePage />} />
             <Route path="/stock" element={<StockPage />} />
             <Route path="/stock/damaged" element={<DamagedPage />} />
             {isAdmin && (
@@ -180,6 +213,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
                 <Route path="/stock/counts" element={<CountsPage />} />
                 <Route path="/stock/counts/:id" element={<CountPage />} />
                 <Route path="/stock/opening" element={<OpeningStockPage />} />
+                <Route path="/stock/labels" element={<LabelsPage />} />
+                <Route path="/settings/selling" element={<SalesSettingsPage />} />
                 <Route path="/eshops" element={<EshopsPage />} />
                 <Route path="/settings/store" element={<StorePage />} />
                 <Route path="/settings/lists" element={<ListsPage />} />
@@ -221,6 +256,7 @@ function selectedKey(items: MenuItems, path: string): string {
 function openKeys(path: string): string[] {
   if (path.startsWith('/settings')) return ['settings'];
   if (path.startsWith('/stock')) return ['stock'];
+  if (['/sales', '/returns', '/deliveries', '/day-close'].some((prefix) => path.startsWith(prefix))) return ['selling'];
   if (['/purchases', '/supplier-payments', '/supplier-returns', '/suppliers'].some((prefix) => path.startsWith(prefix))) return ['buying'];
   return [];
 }

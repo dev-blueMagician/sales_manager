@@ -176,6 +176,13 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
     PC. The Admin approves or declines it, and the User's screen goes on.
 
   Each approval is recorded with who asked, who approved and the reason.
+  - An approval is for one action: its kind, an amount at least as big as the one needed, and the sale it is
+    about, where there is one. It is used up when that action is saved and lapses after an hour unused.
+  - The Admin's own actions need no approval.
+  - After 5 wrong PINs in 10 minutes, approval by PIN stops for the rest of the 10 minutes; asking the Admin still
+    works.
+  - The request's text says what is asked for, such as "A discount of 20% is over the clerk's limit of 10%", and
+    the clerk can add why.
 - **FR-A5** **Sign in** with username and password. After 5 failed tries in a row, the account waits 30 seconds,
   and the wait doubles after each further failure, up to 15 minutes. Sessions use an HTTP-only cookie and end at
   sign-out or after 12 hours. The Admin also has a **PIN** (4–6 digits), used only for approvals.
@@ -211,6 +218,10 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
   the chosen currency at today's rate. Cash paid over the total is given back as **change**, in the home currency
   by default or in another cash currency. Each payment line keeps its own currency, amount, rate and home amount,
   so changing a rate later never changes past sales.
+  - Cash goes into the drawer of its currency. Card, bank and e-wallet payments can only pay up to the total, so
+    only cash gives change.
+  - The sale screen has a button for each way of paying the rest: in cash, in each other cash currency, and by the
+    first three other methods.
 - **FR-C5** **Missing rate.** If a currency has no rate for today, the latest earlier rate is used and the screen
   says how old it is. The Admin's dashboard warns when a rate is more than 1 day old. Only the Admin can override
   the rate on a single payment.
@@ -227,6 +238,10 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
 - **FR-C7** *(Should)* **Day close.** At the end of the day the clerk counts the cash in each currency. The app shows
   the expected amount, the counted amount and the difference, and keeps them in the day close report with the
   day's totals by payment method. A difference over a set amount needs approval.
+  - The difference is booked to the drawer, so its balance then matches the count.
+  - The set amount (10.00 by default) is in the home currency. The differences in all drawers are added up, each
+    converted at today's rate; a difference in a drawer whose currency has no rate always needs approval.
+  - The day can be closed again later, for example after a late sale; each close is kept.
 
 ## 6. Products and stock
 
@@ -277,6 +292,7 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   aren't ours.
 - **FR-G7** **Selling more than is on hand** is refused for the User. The Admin may allow it once, with a reason
   (for example, the item is on the shelf but was never entered), and it stays flagged until a stock count fixes it.
+  At the counter, the clerk asks for this as an approval (FR-A4); the Admin selling types the reason.
 - **FR-G8** **Damaged goods.** Anyone can report an item as damaged, with a reason (torn, stained, broken zip,
   missing button, other), a note and a photo. It moves to the Damaged location. The Admin then picks one of:
   - **write off**: it leaves stock at its average cost, recorded as a loss
@@ -378,6 +394,12 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
 - **FR-S2** **Price and discount.** The price comes from the product, or its markdown price. A discount can be given
   on a line or on the whole sale, as a % or an amount, within the User's limit (FR-A3). Consigned items show the
   consignor's name, and, to the Admin, what the consignor will get.
+  - A discount is typed as "10%" or as an amount, "5.00".
+  - Line discounts come first. The discount on the sale is then shared over the lines by their value, so each
+    line, and a later refund of it, knows what was really paid.
+  - The limit is checked on each line: its whole discount, including its share of the sale's and a lower price,
+    against the tag price.
+  - Items reported damaged and put on sale at a lower price (FR-G8) can be sold at that price.
 - **FR-S3** **Customer:** search by phone or name, add a new one without leaving the screen, or choose walk-in; then
   height and weight (FR-K2).
 - **FR-S4** **Sale type:** in the store, or for delivery (9.2). An e-shop order is a delivery sale on that
@@ -389,10 +411,15 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
   and the audit entry. The other PC is told at once (FR-D5). Each sale has a number such as `S-2026-000123`.
 - **FR-S7** *(Should)* **Receipt** on an 80 mm receipt printer or on A5 or A4 paper: the store's name and logo, the
   lines, discounts, payments, change and the return policy. Chrome and Edge can print without showing the print
-  dialog (kiosk printing, set by the installer's shortcut).
+  dialog (kiosk printing, set by the installer's shortcut). The paper is a setting: 80 mm or A4 (A5 is chosen in
+  the print dialog). The receipt can be printed again from the sales list.
 - **FR-S8** *(Could)* **Hold** a sale to serve someone else, and go back to it.
 - **FR-S9** **Saved sales aren't edited.** A mistake is voided (on the same day, by the Admin or with approval), or
   put right with a return.
+  - A void puts the goods back on the shelf and gives every payment back to where it came from.
+  - It is refused once goods from the sale have been returned or exchanged, or once its delivery has left the
+    store (a failed delivery is marked failed instead, FR-S11).
+  - The clerk sees only their own sales of the day (FR-A3).
 
 ### 9.2 Direct sale with delivery
 
@@ -405,6 +432,13 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
 - **FR-S12** **Cash on delivery (COD).** The courier collects the money from the customer. What each courier holds
   is tracked until they hand it over: the clerk records the handover (the amount, and the courier's fee if it is
   taken out of it). The dashboard shows cash still held by couriers, and for how long.
+  - What a delivery sale doesn't get paid at the counter is collected on delivery. The delivery fee is part of
+    the sale's total.
+  - Cash on delivery is in the home currency. When the delivery is marked delivered, the courier holds it; at the
+    handover (numbered `HO-2026-000001`) it goes into the home cash drawer.
+  - "Held since" is the date of the oldest delivery whose cash hasn't been handed over.
+  - A delivery can go back from "with the courier" to "waiting". A finished one (delivered or failed) can't be
+    changed.
 
 **Couriers** (the "deliverers" of the request) are a list: name, company, phone, default fee and an active flag.
 
@@ -487,10 +521,17 @@ such as 50/50 or 60/40. When the goods arrive, no money changes hands and nothin
 - **FR-S14** **Refund** of what was paid for the returned lines, after discounts, by the original method by default
   or another one. A refund in another currency uses today's rate. *(Could)* Or as **store credit** on the
   customer's account.
+  - A line's refund is its share of what was paid for it. What a line has left is tracked, so returning the rest
+    later never refunds more than was paid, and a full return gives back exactly the total.
+  - Store credit (*Could*) isn't built yet.
 - **FR-S15** **Exchange:** a return and a new sale in one step, as when swapping a size. The difference is paid or
   refunded.
+  - What comes back is credit that pays the new sale. If the new goods cost less, the rest is refunded in cash.
+  - The customer, height and weight carry over from the sale being returned.
 - **FR-S16** **Return period** (a setting, 14 days by default). After it, or without the original sale, a User needs
   approval.
+  - Without the sale, the clerk scans what comes back and types the price paid.
+  - A sale that was voided, or whose delivery failed or isn't done yet, can't be returned.
 - **FR-S17** Returns of consigned items also follow FR-N4, returns of e-shop orders FR-E5, and failed deliveries
   FR-S11.
 

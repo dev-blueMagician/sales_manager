@@ -1,12 +1,12 @@
-import { CheckCircleTwoTone, ClockCircleOutlined } from '@ant-design/icons';
+import { CarOutlined, CheckCircleTwoTone, ClockCircleOutlined, IdcardOutlined, LockOutlined, RollbackOutlined, ShoppingCartOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, List, Tag, Typography } from 'antd';
+import { Button, Card, Col, List, Row, Space, Statistic, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { DevicesResponse, PayableDue, StatusResponse, UserSummary } from '@sm/shared';
+import type { DevicesResponse, MyDay, PayableDue, StatusResponse, UserSummary } from '@sm/shared';
 import { api } from '../api';
-import { useFormatIn } from '../data';
+import { useFormatIn, useMoney } from '../data';
 
 export function HomePage({ status }: { status: StatusResponse }) {
   const { t } = useTranslation();
@@ -23,9 +23,43 @@ export function HomePage({ status }: { status: StatusResponse }) {
           <PaymentsDue />
         </>
       ) : (
-        <Typography.Paragraph>{t('home.userIntro')}</Typography.Paragraph>
+        <MyDayCard />
       )}
     </>
+  );
+}
+
+/** The User's home: their own day, and the buttons for the day's work (section 11). */
+function MyDayCard() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const money = useMoney();
+  const day = useQuery({ queryKey: ['sales', 'my-day'], queryFn: () => api.get<MyDay>('/my-day') });
+  const actions = [
+    { to: '/sale', icon: <ShoppingCartOutlined />, label: t('shell.newSale'), primary: true },
+    { to: '/returns', icon: <RollbackOutlined />, label: t('home.returnOrExchange') },
+    { to: '/customers', icon: <IdcardOutlined />, label: t('shell.customers') },
+    { to: '/deliveries', icon: <CarOutlined />, label: t('shell.deliveries') },
+    { to: '/day-close', icon: <LockOutlined />, label: t('shell.dayClose') },
+  ];
+  return (
+    <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 900 }}>
+      <Card>
+        <Row gutter={16}>
+          <Col xs={12} md={6}><Statistic title={t('home.mySales')} value={day.data?.sales ?? 0} /></Col>
+          <Col xs={12} md={6}><Statistic title={t('home.myTotal')} value={money(day.data?.total ?? 0)} /></Col>
+          <Col xs={12} md={6}><Statistic title={t('home.deliveriesWaiting')} value={day.data?.deliveriesWaiting ?? 0} /></Col>
+          <Col xs={12} md={6}><Statistic title={t('home.deliveriesOut')} value={day.data?.deliveriesOut ?? 0} /></Col>
+        </Row>
+      </Card>
+      <Space wrap size="middle">
+        {actions.map((action) => (
+          <Button key={action.to} type={action.primary ? 'primary' : 'default'} size="large" icon={action.icon} onClick={() => navigate(action.to)} style={{ minWidth: 180, height: 56 }}>
+            {action.label}
+          </Button>
+        ))}
+      </Space>
+    </Space>
   );
 }
 
