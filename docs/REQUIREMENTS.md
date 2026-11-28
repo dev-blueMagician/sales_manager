@@ -286,6 +286,10 @@ barcode. A product that comes in only one size and colour has one variant, "One 
 - **FR-G9** **Stock count** (stocktake) of everything, or of one category, brand or location, by scanning barcodes
   or typing the counts. The app shows expected, counted and the difference, in quantity and value. A count can be
   saved as a draft. Posting it writes the differences as movements, and the losses show as shrinkage (FR-R13).
+  - The difference is taken from what is on hand when the count is posted, as most retail systems do, so count
+    when the store is closed or post soon after counting.
+  - Items nobody counted are left as they are, unless the Admin chooses to set them to 0.
+  - Counts are done by the Admin; the clerk can report damaged items (FR-G8) but not post counts.
 - **FR-G10** *(Should)* **Low stock.** Variants at or below their reorder level are listed, grouped by supplier.
 - **FR-G11** *(Should)* **Barcode labels.** Print price labels (title, size, colour, price and barcode) for new stock
   or for chosen items, on a label printer or on A4 label sheets. A USB barcode scanner works wherever a product is
@@ -294,6 +298,11 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   shrinks each photo to at most 1600 pixels and makes a thumbnail before uploading, so the data and the backups
   stay small. Photos are kept as files in the data folder.
 - **FR-G13** *(Should)* **Import** products and opening stock from an Excel or CSV file, for setting up.
+  - Excel files are saved as CSV first; commas or semicolons, and a decimal point or comma, are all read.
+  - One row per size and colour. Missing categories, brands, colours and sizes are added. Quantities become
+    opening stock at the cost price.
+  - The file is checked first and nothing is saved until every row is right. Only new products are imported;
+    existing ones are changed on their own page.
 
 ## 7. Suppliers and buying on credit
 
@@ -303,7 +312,9 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   - **consigns to us**: we sell their goods for them (section 9.4).
 - **FR-P2** **Purchase** (goods receipt): supplier, date, the supplier's invoice number, currency and rate, and
   lines with variant, quantity and unit cost. *(Should)* A discount, and extra costs such as shipping or customs,
-  spread over the lines by value so they become part of the cost. Posting a purchase, in one step:
+  spread over the lines by value so they become part of the cost. Extra costs are those on the supplier's invoice,
+  so they are owed to the supplier; customs or a courier paid separately are expenses (section 10). Posting a
+  purchase, in one step:
   - adds the stock and updates the average cost
   - records what we owe the supplier, due on the invoice date plus the payment terms
   - records any part paid now (method, currency, amount).
@@ -313,6 +324,10 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   records the date, method, currency, amount, rate and a reference. It is allocated to open purchases, the oldest
   due first by default, or by hand. Anything left over is a credit with that supplier, used against later
   purchases. The Admin's dashboard lists what is overdue or due within 7 days.
+
+  A payment is in the currency of the money account it is paid from, and pays purchases in that currency. Paying
+  a debt in one currency with money in another (exchanging it first) is two steps: a transfer between accounts
+  (FR-C6), then the payment.
 - **FR-P4** **Return to supplier** ("returning the goods to the provider"): the supplier, the purchase the goods
   came from, the lines and quantities, and a reason (damaged, wrong item, unsold). Stock goes out at average cost.
   It makes a credit note that reduces what we owe, or a refund that we receive.
@@ -320,7 +335,10 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   currency. It can be printed, or saved as PDF or Excel.
 - **FR-P6** **Posted purchases aren't edited.** A mistake is reversed, with a reason, and entered again. A purchase
   can't be reversed once some of its stock has been sold, or while a payment is allocated to it (the payment is
-  unallocated first).
+  unallocated first). Without lot tracking, "sold" is taken strictly: once any of its items has left stock since
+  (sold, returned, moved or counted short), it can't be reversed, and a return to the supplier corrects it instead.
+  Supplier payments and returns are corrected the same way, by reversing them with a reason; reversing one undoes
+  the allocations it made, so the purchases it paid are owed again.
 
 ## 8. Customers
 

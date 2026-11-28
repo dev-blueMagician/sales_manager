@@ -131,9 +131,10 @@ export function formatDecimal(value: number, decimals: number, options: { groupi
   return (negative ? '-' : '') + groupedWhole + (decimals > 0 ? '.' + fraction : '');
 }
 
-/** Formats minor units as money, such as "USD 1,234.50". */
+/** Formats minor units as money, such as "USD 1,234.50", with a minus before the symbol: "-USD 5.00". */
 export function formatMoney(amount: number, currency: { symbol: string; decimals: number }): string {
-  return `${currency.symbol} ${formatDecimal(amount, currency.decimals)}`;
+  const text = `${currency.symbol} ${formatDecimal(Math.abs(amount), currency.decimals)}`;
+  return amount < 0 ? `-${text}` : text;
 }
 
 /** Reads an exchange rate with up to 10 decimal places, such as "32.45". Only positive rates are valid. */

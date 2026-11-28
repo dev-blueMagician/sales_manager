@@ -5,6 +5,9 @@ import {
   CreditCardOutlined,
   DesktopOutlined,
   DollarOutlined,
+  ExceptionOutlined,
+  FileDoneOutlined,
+  InboxOutlined,
   GlobalOutlined,
   IdcardOutlined,
   HomeOutlined,
@@ -12,6 +15,9 @@ import {
   LockOutlined,
   LogoutOutlined,
   OrderedListOutlined,
+  RollbackOutlined,
+  ShoppingCartOutlined,
+  WalletOutlined,
   SettingOutlined,
   ShopOutlined,
   SkinOutlined,
@@ -27,6 +33,7 @@ import { api, refreshStatus } from './api';
 import { CustomersPage } from './pages/CustomersPage';
 import { EshopsPage } from './pages/EshopsPage';
 import { HomePage } from './pages/HomePage';
+import { ImportPage } from './pages/ImportPage';
 import { MyAccountPage } from './pages/MyAccountPage';
 import { ProductPage } from './pages/ProductPage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -40,6 +47,12 @@ import { LicencePage } from './pages/settings/LicencePage';
 import { StorePage } from './pages/settings/StorePage';
 import { UsersPage } from './pages/settings/UsersPage';
 import { SuppliersPage } from './pages/SuppliersPage';
+import { SupplierPaymentsPage } from './pages/buying/PaymentsPages';
+import { NewPurchasePage, PurchasePage, PurchasesPage } from './pages/buying/PurchasesPages';
+import { NewReturnPage, SupplierReturnsPage } from './pages/buying/ReturnsPages';
+import { SupplierAccountPage } from './pages/buying/SupplierAccountPage';
+import { CountPage, CountsPage } from './pages/stock/CountsPage';
+import { DamagedPage, OpeningStockPage, StockPage } from './pages/stock/StockPages';
 import { lockNow } from './useIdleLock';
 
 /** The main window: navigation on the left, the person and device at the top, Lock in the corner. */
@@ -53,10 +66,35 @@ export function AppShell({ status }: { status: StatusResponse }) {
   const items: MenuProps['items'] = [
     { key: '/', icon: <HomeOutlined />, label: t('shell.home') },
     { key: '/products', icon: <SkinOutlined />, label: t('shell.products') },
+    {
+      key: 'stock',
+      icon: <InboxOutlined />,
+      label: t('shell.stock'),
+      children: [
+        { key: '/stock', icon: <InboxOutlined />, label: t('shell.stockOnHand') },
+        { key: '/stock/damaged', icon: <ExceptionOutlined />, label: t('shell.damaged') },
+        ...(isAdmin
+          ? [
+              { key: '/stock/counts', icon: <FileDoneOutlined />, label: t('shell.counts') },
+              { key: '/stock/opening', icon: <OrderedListOutlined />, label: t('shell.opening') },
+            ]
+          : []),
+      ],
+    },
     { key: '/customers', icon: <IdcardOutlined />, label: t('shell.customers') },
     ...(isAdmin
       ? [
-          { key: '/suppliers', icon: <TruckOutlined />, label: t('shell.suppliers') },
+          {
+            key: 'buying',
+            icon: <ShoppingCartOutlined />,
+            label: t('shell.buying'),
+            children: [
+              { key: '/purchases', icon: <ShoppingCartOutlined />, label: t('shell.purchases') },
+              { key: '/supplier-payments', icon: <WalletOutlined />, label: t('shell.supplierPayments') },
+              { key: '/supplier-returns', icon: <RollbackOutlined />, label: t('shell.supplierReturns') },
+              { key: '/suppliers', icon: <TruckOutlined />, label: t('shell.suppliers') },
+            ],
+          },
           { key: '/eshops', icon: <GlobalOutlined />, label: t('shell.eshops') },
           {
             key: 'settings',
@@ -94,8 +132,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
         </Typography.Title>
         <Menu
           mode="inline"
-          selectedKeys={[location.pathname.startsWith('/products') ? '/products' : location.pathname]}
-          defaultOpenKeys={location.pathname.startsWith('/settings') ? ['settings'] : []}
+          selectedKeys={[selectedKey(items, location.pathname)]}
+          defaultOpenKeys={openKeys(location.pathname)}
           items={items}
           onClick={({ key }) => navigate(key)}
           style={{ borderInlineEnd: 'none' }}
@@ -126,9 +164,22 @@ export function AppShell({ status }: { status: StatusResponse }) {
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/products/:id" element={<ProductPage />} />
             <Route path="/customers" element={<CustomersPage />} />
+            <Route path="/stock" element={<StockPage />} />
+            <Route path="/stock/damaged" element={<DamagedPage />} />
             {isAdmin && (
               <>
+                <Route path="/products/import" element={<ImportPage />} />
                 <Route path="/suppliers" element={<SuppliersPage />} />
+                <Route path="/suppliers/:id" element={<SupplierAccountPage />} />
+                <Route path="/purchases" element={<PurchasesPage />} />
+                <Route path="/purchases/new" element={<NewPurchasePage />} />
+                <Route path="/purchases/:id" element={<PurchasePage />} />
+                <Route path="/supplier-payments" element={<SupplierPaymentsPage />} />
+                <Route path="/supplier-returns" element={<SupplierReturnsPage />} />
+                <Route path="/supplier-returns/new" element={<NewReturnPage />} />
+                <Route path="/stock/counts" element={<CountsPage />} />
+                <Route path="/stock/counts/:id" element={<CountPage />} />
+                <Route path="/stock/opening" element={<OpeningStockPage />} />
                 <Route path="/eshops" element={<EshopsPage />} />
                 <Route path="/settings/store" element={<StorePage />} />
                 <Route path="/settings/lists" element={<ListsPage />} />
@@ -148,4 +199,28 @@ export function AppShell({ status }: { status: StatusResponse }) {
       </Layout>
     </Layout>
   );
+}
+
+type MenuItems = NonNullable<MenuProps['items']>;
+
+/** The menu entry for a page: the longest menu path the page's path starts with, such as /purchases for /purchases/12. */
+function selectedKey(items: MenuItems, path: string): string {
+  const keys: string[] = [];
+  const collect = (list: MenuItems) =>
+    list.forEach((item) => {
+      if (!item || !('key' in item)) return;
+      if (typeof item.key === 'string' && item.key.startsWith('/')) keys.push(item.key);
+      if ('children' in item && item.children) collect(item.children as MenuItems);
+    });
+  collect(items);
+  const matches = keys.filter((key) => key === path || (key !== '/' && path.startsWith(`${key}/`)));
+  return matches.sort((a, b) => b.length - a.length)[0] ?? path;
+}
+
+/** The menu group to show open for a page. */
+function openKeys(path: string): string[] {
+  if (path.startsWith('/settings')) return ['settings'];
+  if (path.startsWith('/stock')) return ['stock'];
+  if (['/purchases', '/supplier-payments', '/supplier-returns', '/suppliers'].some((prefix) => path.startsWith(prefix))) return ['buying'];
+  return [];
 }

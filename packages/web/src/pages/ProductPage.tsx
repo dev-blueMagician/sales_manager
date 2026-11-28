@@ -38,6 +38,8 @@ import {
   markupBasisPoints,
   type Audience,
   type ListItem,
+  type MovementListResponse,
+  type MovementRow,
   type PriceChange,
   type ProductCommissionPreview,
   type ProductDetail,
@@ -255,7 +257,7 @@ function PriceFields() {
 }
 
 /** Size scale, sizes and colours; every combination becomes a variant (FR-G2). */
-function VariantPicker({ scales, colours, fixedSizes = [], fixedColours = [] }: { scales: SizeScale[]; colours: ListItem[]; fixedSizes?: number[]; fixedColours?: number[] }) {
+function SizeColourPicker({ scales, colours, fixedSizes = [], fixedColours = [] }: { scales: SizeScale[]; colours: ListItem[]; fixedSizes?: number[]; fixedColours?: number[] }) {
   const { t } = useTranslation();
   const form = Form.useFormInstance<ProductValues>();
   const scaleId = Form.useWatch('sizeScaleId', form);
@@ -305,13 +307,46 @@ function VariantPicker({ scales, colours, fixedSizes = [], fixedColours = [] }: 
 
 // ---- New product ----
 
+const NEW_PRODUCT: Partial<ProductValues> = {
+  categoryId: null,
+  brandId: null,
+  audience: null,
+  tags: [],
+  owner: 'own',
+  defaultSupplierId: null,
+  active: true,
+  costPrice: null,
+  sellingPrice: null,
+  compareAtPrice: null,
+  sizeScaleId: null,
+  sizeIds: [],
+  colourIds: [],
+};
+
+function NewProductFields() {
+  const { t } = useTranslation();
+  const scales = useSizeScales();
+  const colours = useList('colours');
+  return (
+    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <Card title={t('products.details')}>
+        <DetailsFields isNew />
+      </Card>
+      <Card title={t('products.prices')}>
+        <PriceFields />
+      </Card>
+      <Card title={t('products.sizesAndColours')}>
+        <SizeColourPicker scales={scales.data ?? []} colours={colours.data ?? []} />
+      </Card>
+    </Space>
+  );
+}
+
 function NewProduct() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [form] = Form.useForm<ProductValues>();
   const { busy, run } = useAction();
-  const scales = useSizeScales();
-  const colours = useList('colours');
   const save = (values: ProductValues) =>
     run(
       async () => {
@@ -324,31 +359,35 @@ function NewProduct() {
     <>
       <BackButton />
       <PageHeader title={t('products.addTitle')} />
-      <Form<ProductValues>
-        name="newProduct"
-        form={form}
-        layout="vertical"
-        requiredMark={false}
-        onFinish={save}
-        initialValues={{ categoryId: null, brandId: null, audience: null, tags: [], owner: 'own', defaultSupplierId: null, active: true, costPrice: null, sellingPrice: null, compareAtPrice: null, sizeScaleId: null, sizeIds: [], colourIds: [] }}
-        style={{ maxWidth: 960 }}
-      >
-        <Space direction="vertical" size="large" style={{ width: '100%' }}>
-          <Card title={t('products.details')}>
-            <DetailsFields isNew />
-          </Card>
-          <Card title={t('products.prices')}>
-            <PriceFields />
-          </Card>
-          <Card title={t('products.sizesAndColours')}>
-            <VariantPicker scales={scales.data ?? []} colours={colours.data ?? []} />
-          </Card>
-          <Button type="primary" htmlType="submit" loading={busy} size="large">
-            {t('products.create')}
-          </Button>
-        </Space>
+      <Form<ProductValues> name="newProduct" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={NEW_PRODUCT} style={{ maxWidth: 960 }}>
+        <NewProductFields />
+        <Button type="primary" htmlType="submit" loading={busy} size="large" style={{ marginTop: 24 }}>
+          {t('products.create')}
+        </Button>
       </Form>
     </>
+  );
+}
+
+/** Makes a product without leaving another form, such as a purchase (FR-P2). */
+export function NewProductDialog({ defaultSupplierId, onCreated, onClose }: { defaultSupplierId?: number; onCreated: (product: ProductDetail) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [form] = Form.useForm<ProductValues>();
+  const { busy, run } = useAction();
+  const save = (values: ProductValues) =>
+    run(
+      async () => {
+        const created = await api.post<{ id: number }>('/products', toBody(values));
+        onCreated(await api.get<ProductDetail>(`/products/${created.id}`));
+      },
+      { form, success: t('products.created'), invalidate: KEYS, onDone: onClose },
+    );
+  return (
+    <Modal open width={1000} title={t('products.addTitle')} onCancel={onClose} onOk={() => form.submit()} okText={t('products.create')} confirmLoading={busy}>
+      <Form<ProductValues> name="newProductDialog" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={{ ...NEW_PRODUCT, defaultSupplierId: defaultSupplierId ?? null }}>
+        <NewProductFields />
+      </Form>
+    </Modal>
   );
 }
 
@@ -429,6 +468,7 @@ function AdminProduct({ product }: { product: ProductDetail }) {
       <VariantsCard product={product} />
       <PhotosCard product={product} />
       <CommissionsCard product={product} />
+      <MovementsCard product={product} />
       <PriceHistoryCard product={product} />
     </Space>
   );
@@ -468,6 +508,8 @@ function VariantsCard({ product }: { product: ProductDetail }) {
             render: (_value, variant) => (variant.sellingPrice === null ? <Typography.Text type="secondary">{money(variant.price)}</Typography.Text> : <strong>{money(variant.price)}</strong>),
           },
           { title: t('products.cost'), align: 'right', render: (_value, variant) => (variant.costPrice === null || variant.costPrice === undefined ? '—' : money(variant.costPrice)) },
+          { title: t('products.onHand'), align: 'right', render: (_value, variant) => <OnHand variant={variant} /> },
+          { title: t('products.averageCost'), align: 'right', render: (_value, variant) => money(variant.averageCost) },
           { title: t('products.reorderLevel'), align: 'right', render: (_value, variant) => variant.reorderLevel ?? '—' },
           {
             title: t('common.active'),
@@ -583,7 +625,7 @@ function AddVariantsDialog({ product, onClose }: { product: ProductDetail; onClo
     <Modal open width={640} title={t('products.addVariants')} onCancel={onClose} onOk={() => form.submit()} okText={t('common.add')} confirmLoading={busy}>
       <Typography.Paragraph type="secondary">{t('products.addVariantsHelp')}</Typography.Paragraph>
       <Form<ProductValues> name="addVariants" form={form} layout="vertical" onFinish={save} initialValues={{ sizeScaleId: product.sizeScaleId, sizeIds: fixedSizes, colourIds: fixedColours }}>
-        <VariantPicker scales={scales.data ?? []} colours={colours.data ?? []} fixedSizes={fixedSizes} fixedColours={fixedColours} />
+        <SizeColourPicker scales={scales.data ?? []} colours={colours.data ?? []} fixedSizes={fixedSizes} fixedColours={fixedColours} />
       </Form>
     </Modal>
   );
@@ -698,6 +740,57 @@ function CommissionsCard({ product }: { product: ProductDetail }) {
   );
 }
 
+/** On hand for sale, with what is in the Damaged location beside it. */
+function OnHand({ variant }: { variant: VariantDetail }) {
+  const { t } = useTranslation();
+  const low = variant.reorderLevel !== null && variant.onHand <= variant.reorderLevel;
+  return (
+    <Space size={4}>
+      <Typography.Text strong type={low ? 'danger' : undefined}>
+        {variant.onHand}
+      </Typography.Text>
+      {variant.damaged > 0 && <Tag color="orange">{t('products.damagedCount', { count: variant.damaged })}</Tag>}
+    </Space>
+  );
+}
+
+/** The latest stock movements of the product's variants (FR-G4). */
+function MovementsCard({ product }: { product: ProductDetail }) {
+  const { t } = useTranslation();
+  const money = useMoney();
+  const movements = useQuery({
+    queryKey: ['stock', 'movements', 'product', product.id],
+    queryFn: () => api.get<MovementListResponse>(`/stock/movements?productId=${product.id}&pageSize=20`),
+  });
+  return (
+    <Card title={t('products.movements')}>
+      <Table<MovementRow>
+        size="small"
+        rowKey="id"
+        loading={movements.isLoading}
+        dataSource={movements.data?.movements}
+        pagination={false}
+        locale={{ emptyText: t('products.noMovements') }}
+        columns={[
+          { title: t('products.when'), dataIndex: 'date' },
+          { title: t('products.movement'), render: (_value, row) => movementName(t, row) },
+          { title: t('products.sku'), dataIndex: 'sku' },
+          { title: t('opening.location'), dataIndex: 'locationName' },
+          { title: t('purchases.quantity'), align: 'right', render: (_value, row) => (row.quantity > 0 ? `+${row.quantity}` : row.quantity) },
+          { title: t('stock.value'), align: 'right', render: (_value, row) => money(row.value) },
+          { title: t('products.who'), render: (_value, row) => row.username ?? '—' },
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** "Purchase · P-2026-000012". */
+function movementName(t: (key: string, options?: Record<string, unknown>) => string, row: MovementRow): string {
+  const kind = t(`movementKinds.${row.kind}`, { defaultValue: row.kind });
+  return row.docNumber ? `${kind} · ${row.docNumber}` : kind;
+}
+
 function PriceHistoryCard({ product }: { product: ProductDetail }) {
   const { t } = useTranslation();
   const money = useMoney();
@@ -767,10 +860,10 @@ function ProductView({ product }: { product: ProductDetail }) {
             { title: t('products.variant'), render: (_value, variant) => <Space>{variant.colourHex && <span className="swatch" style={{ background: variant.colourHex }} />}{variantName(variant, t)}</Space> },
             { title: t('products.sku'), dataIndex: 'sku' },
             { title: t('products.barcode'), render: (_value, variant) => variant.barcode ?? '—' },
+            { title: t('products.onHand'), align: 'right', render: (_value, variant) => <OnHand variant={variant} /> },
             { title: t('products.price'), align: 'right', render: (_value, variant) => money(variant.price) },
           ]}
         />
-        <Alert style={{ marginTop: 12 }} type="info" showIcon message={t('products.stockLater')} />
       </Card>
     </Space>
   );

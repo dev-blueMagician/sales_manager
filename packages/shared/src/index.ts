@@ -4,3 +4,6 @@ export * from './permissions';
 export * from './schemas';
 export * from './api';
 export * from './catalogue';
+export * from './stock';
+export * from './stockApi';
+export * from './importing';

@@ -23,6 +23,8 @@ export const PERMISSIONS = {
   'customers.edit': 'both',
   'customers.erase': 'admin',
   'damaged.report': 'both',
+  'damaged.decide': 'admin',
+  'stock.adjust': 'admin',
   'deliveries.manage': 'both',
   'dayClose.do': 'both',
   'products.view': 'both',

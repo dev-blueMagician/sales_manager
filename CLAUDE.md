@@ -24,10 +24,18 @@ a reference only; no code is shared.
   - suppliers and consignors, couriers, e-shops with commission rules (product, category, default)
   - customers with measurements, photo consent and erasing
 
-  Not done: the *(Should)* Excel/CSV import, moved to Phase 3. 109 unit and API tests and 2 browser tests pass.
+  Committed.
+- 2026-11-28: Phase 3 (stock and buying) done:
+  - the stock ledger with locations (Store, Damaged), weighted average cost and money account entries
+  - opening stock, and import of products and opening stock from CSV
+  - purchases on credit or partly paid, with discount and extra costs; supplier payments and allocations, returns
+    to suppliers (credit note or refund), reversals, supplier accounts and statements, payments due on Home
+  - damaged goods with the Admin's decision, stock counts with scanning, stock on hand with low stock
+
+  Not done: the *(Should)* barcode labels, moved to Phase 4. 137 unit and API tests and 4 browser tests pass.
   ESLint isn't set up yet; `tsc` runs strict.
-- Next: Phase 3 (stock ledger, locations, average cost, purchases on credit, supplier payments and returns, damaged
-  goods, stock counts).
+- Next: Phase 4 (selling: the sale screen, deliveries and COD, customer returns and exchanges, receipts, approvals,
+  day close).
 - Commit only when the user asks.
 
 ## Toolchain
@@ -48,8 +56,9 @@ a reference only; no code is shared.
   - `npm run keygen -- <command>` (SMKeygen; see `SMKeygen/README.md`)
 - The folder name has a space. Nothing has tripped over it so far.
 - Foreground `sleep` isn't available in the Bash tool; to wait for a server, use `curl --retry-connrefused`.
-- In the Bash tool, a heredoc with an apostrophe in it fails even when quoted (<<'EOF'); write such files with the
-  Write tool instead.
+- Editing from the shell: backticks inside a double-quoted `node -e "..."` are run by bash, and a replacement string
+  for JavaScript's `replace` treats `$'`, `` $` `` and `$&` specially. Put edit scripts in a file (or use the Edit
+  tool), and pass replacements as functions: `s.replace(a, () => b)`.
 - Development data is in dot folders (`.data`, `.data-e2e`), and the API tests put theirs in one too: Express's
   `res.sendFile` refuses dot folders unless given `dotfiles: 'allow'`.
 
@@ -57,7 +66,7 @@ a reference only; no code is shared.
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`, and `catalogue.ts` for master data with the commission and margin rules), API types. Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV), API types (`api.ts`, `stockApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
 | `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
 | `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input), `pages/`, `locales/en.json` |
@@ -75,11 +84,18 @@ a reference only; no code is shared.
 - Nothing that has been used is deleted (FR-B4): deletes go through `removeUnused` (`services/records.ts`), where
   the foreign keys decide what counts as used, so later tables that refer to a record protect it automatically.
 - The audit log is kept for good, so it never holds customers' personal data: only which fields changed.
+- Stock only changes through `services/stock.ts` (`receiveStock`, `issueStock`, `transferStock`,
+  `reverseMovements`); triggers keep `stock_levels` and `stock_values` equal to `stock_movements`. Money in and out
+  of accounts only through `addAccountEntry`. Ledgers, document lines and the audit log are insert-only; documents
+  are corrected by reversing. `stockAndBuying.test.ts` checks the invariants after each scenario: keep doing that.
+- In the browser, a form's defaults that come from a query must be set when the data arrives (the form only reads
+  `initialValues` once); the default currency comes from the status's `homeCurrency`, which is always loaded.
 - Live updates: a change broadcasts `data.changed` with its topics; each topic is the first part of the browser's
   query keys (`web/src/data.ts`).
 - All screen text goes through i18next (`packages/web/src/locales/en.json`). Every antd `Form` has a unique `name`,
   so field ids don't collide between forms on one page. In browser tests, a button's name includes its icon
-  ("plus Add"), and a Select showing a value needs `click({ force: true })`.
+  ("plus Add"), a Select showing a value needs `click({ force: true })`, and antd's controlled checkboxes need
+  `click()` then `expect(...).toBeChecked()` rather than `check()`. Shared helpers are in `e2e/helpers.ts`.
 - The app makes no internet calls. The real vendor private key is never committed; replace the mock pair
   (`packages/licence/src/vendorPublicKey.ts`) before the app goes to a store.
 - Each phase ends with its tests passing; commit only when the user asks.

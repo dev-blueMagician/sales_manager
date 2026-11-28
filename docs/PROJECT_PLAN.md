@@ -7,10 +7,12 @@ Building started on 2026-11-27.
 **Progress:**
 
 - Phase 0 and Phase 1 were done on 2026-11-27.
-- Phase 2 was done on 2026-11-28, except the *(Should)* import from Excel or CSV, which moves to Phase 3 with the
+- Phase 2 was done on 2026-11-28, except the *(Should)* import from Excel or CSV, which moved to Phase 3 with the
   opening stock it also needs.
-- 109 unit and API tests and 2 browser tests pass.
-- Next: Phase 3.
+- Phase 3 was done on 2026-11-28, with the import, the extra costs on purchases and the low stock list. The
+  *(Should)* barcode labels move to Phase 4, with the receipts and their printing.
+- 137 unit and API tests and 4 browser tests pass.
+- Next: Phase 4.
 
 ## 1. Approach
 

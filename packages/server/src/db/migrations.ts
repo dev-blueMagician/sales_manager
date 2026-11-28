@@ -328,6 +328,268 @@ const MASTER_DATA = `
   ${DEFAULT_PAYMENT_METHODS}
 `;
 
+const insertOnly = (table: string, what: string) => `
+  CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table}
+    BEGIN SELECT RAISE(ABORT, '${what} cannot be changed'); END;
+  CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table}
+    BEGIN SELECT RAISE(ABORT, '${what} cannot be changed'); END;`;
+
+/**
+ * 3: stock and buying (Phase 3): the stock ledger and its locations, money account entries, purchases, supplier
+ * payments and returns, damaged goods, stock counts and stock adjustments.
+ */
+const STOCK_AND_BUYING = `
+  -- Document numbers such as P-2026-000123, one series per prefix and year.
+  CREATE TABLE doc_counters (
+    prefix TEXT NOT NULL,
+    year   INTEGER NOT NULL,
+    last   INTEGER NOT NULL,
+    PRIMARY KEY (prefix, year)
+  ) STRICT;
+
+  CREATE TABLE locations (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK (length(name) > 0),
+    kind       TEXT NOT NULL CHECK (kind IN ('store', 'damaged', 'storeroom')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    ${MADE}
+  ) STRICT;
+  CREATE UNIQUE INDEX locations_one_each ON locations (kind) WHERE kind IN ('store', 'damaged');
+  INSERT INTO locations (name, kind, sort_order, created_at) VALUES ('Store', 'store', 1, ${NOW}), ('Damaged', 'damaged', 2, ${NOW});
+
+  -- The stock ledger (FR-G4). value is in home minor units with the sign of quantity; consigned goods have no value.
+  CREATE TABLE stock_movements (
+    id            INTEGER PRIMARY KEY,
+    variant_id    INTEGER NOT NULL REFERENCES variants (id),
+    location_id   INTEGER NOT NULL REFERENCES locations (id),
+    quantity      INTEGER NOT NULL CHECK (quantity <> 0),
+    value         INTEGER NOT NULL,
+    kind          TEXT NOT NULL CHECK (length(kind) > 0),
+    doc_type      TEXT NOT NULL CHECK (length(doc_type) > 0),
+    doc_id        INTEGER NOT NULL,
+    business_date TEXT NOT NULL CHECK (business_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    ${MADE}
+  ) STRICT;
+  CREATE INDEX stock_movements_variant ON stock_movements (variant_id, id);
+  CREATE INDEX stock_movements_doc ON stock_movements (doc_type, doc_id);
+  CREATE INDEX stock_movements_date ON stock_movements (business_date);
+  ${insertOnly('stock_movements', 'The stock ledger')}
+
+  -- Kept equal to the ledger by the trigger below: on hand per variant and location, and per variant in total with its
+  -- value, from which the weighted average cost comes (FR-G6).
+  CREATE TABLE stock_levels (
+    variant_id  INTEGER NOT NULL REFERENCES variants (id),
+    location_id INTEGER NOT NULL REFERENCES locations (id),
+    quantity    INTEGER NOT NULL,
+    PRIMARY KEY (variant_id, location_id)
+  ) STRICT, WITHOUT ROWID;
+
+  CREATE TABLE stock_values (
+    variant_id     INTEGER PRIMARY KEY REFERENCES variants (id),
+    quantity       INTEGER NOT NULL,
+    value          INTEGER NOT NULL,
+    -- The unit cost of the latest goods received, used while nothing is on hand.
+    last_unit_cost INTEGER
+  ) STRICT;
+
+  CREATE TRIGGER stock_movements_totals AFTER INSERT ON stock_movements BEGIN
+    INSERT OR IGNORE INTO stock_levels (variant_id, location_id, quantity) VALUES (NEW.variant_id, NEW.location_id, 0);
+    UPDATE stock_levels SET quantity = quantity + NEW.quantity WHERE variant_id = NEW.variant_id AND location_id = NEW.location_id;
+    INSERT OR IGNORE INTO stock_values (variant_id, quantity, value) VALUES (NEW.variant_id, 0, 0);
+    UPDATE stock_values SET quantity = quantity + NEW.quantity, value = value + NEW.value WHERE variant_id = NEW.variant_id;
+  END;
+
+  -- Money in and out of each account (FR-C6), in the account's currency.
+  CREATE TABLE account_entries (
+    id            INTEGER PRIMARY KEY,
+    account_id    INTEGER NOT NULL REFERENCES money_accounts (id),
+    amount        INTEGER NOT NULL CHECK (amount <> 0),
+    kind          TEXT NOT NULL CHECK (length(kind) > 0),
+    doc_type      TEXT NOT NULL CHECK (length(doc_type) > 0),
+    doc_id        INTEGER NOT NULL,
+    business_date TEXT NOT NULL CHECK (business_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    ${MADE}
+  ) STRICT;
+  CREATE INDEX account_entries_account ON account_entries (account_id, business_date);
+  CREATE INDEX account_entries_doc ON account_entries (doc_type, doc_id);
+  ${insertOnly('account_entries', 'Money entries')}
+
+  -- Purchases (FR-P2): amounts in the purchase's currency, and value_home as the goods entered stock.
+  CREATE TABLE purchases (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    supplier_id     INTEGER NOT NULL REFERENCES suppliers (id),
+    purchase_date   TEXT NOT NULL,
+    invoice_no      TEXT,
+    currency_code   TEXT NOT NULL REFERENCES currencies (code),
+    rate            INTEGER NOT NULL CHECK (rate > 0),
+    due_date        TEXT NOT NULL,
+    subtotal        INTEGER NOT NULL CHECK (subtotal >= 0),
+    discount        INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0),
+    extra_costs     INTEGER NOT NULL DEFAULT 0 CHECK (extra_costs >= 0),
+    total           INTEGER NOT NULL CHECK (total >= 0),
+    total_home      INTEGER NOT NULL CHECK (total_home >= 0),
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK (total = subtotal - discount + extra_costs),
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX purchases_supplier ON purchases (supplier_id, purchase_date);
+
+  CREATE TABLE purchase_lines (
+    id          INTEGER PRIMARY KEY,
+    purchase_id INTEGER NOT NULL REFERENCES purchases (id),
+    variant_id  INTEGER NOT NULL REFERENCES variants (id),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+    unit_cost   INTEGER NOT NULL CHECK (unit_cost >= 0),
+    line_total  INTEGER NOT NULL CHECK (line_total = quantity * unit_cost),
+    value_home  INTEGER NOT NULL CHECK (value_home >= 0)
+  ) STRICT;
+  CREATE INDEX purchase_lines_purchase ON purchase_lines (purchase_id);
+  ${insertOnly('purchase_lines', 'Purchase lines')}
+
+  -- Payments to suppliers (FR-P3), paid from a money account in the same currency.
+  CREATE TABLE supplier_payments (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    supplier_id     INTEGER NOT NULL REFERENCES suppliers (id),
+    payment_date    TEXT NOT NULL,
+    account_id      INTEGER NOT NULL REFERENCES money_accounts (id),
+    currency_code   TEXT NOT NULL REFERENCES currencies (code),
+    amount          INTEGER NOT NULL CHECK (amount > 0),
+    rate            INTEGER NOT NULL CHECK (rate > 0),
+    reference       TEXT,
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX supplier_payments_supplier ON supplier_payments (supplier_id, payment_date);
+
+  -- Returns to suppliers (FR-P4). amount is the credit in the return's currency; with a refund account the supplier
+  -- paid it back at once.
+  CREATE TABLE supplier_returns (
+    id                INTEGER PRIMARY KEY,
+    number            TEXT NOT NULL UNIQUE,
+    supplier_id       INTEGER NOT NULL REFERENCES suppliers (id),
+    purchase_id       INTEGER REFERENCES purchases (id),
+    return_date       TEXT NOT NULL,
+    currency_code     TEXT NOT NULL REFERENCES currencies (code),
+    rate              INTEGER NOT NULL CHECK (rate > 0),
+    reason            TEXT NOT NULL CHECK (reason IN ('damaged', 'wrong_item', 'unsold', 'other')),
+    amount            INTEGER NOT NULL CHECK (amount >= 0),
+    refund_account_id INTEGER REFERENCES money_accounts (id),
+    note              TEXT,
+    reversed_at       TEXT,
+    reversed_by       INTEGER REFERENCES users (id),
+    reversal_reason   TEXT,
+    ${MADE},
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX supplier_returns_supplier ON supplier_returns (supplier_id, return_date);
+
+  CREATE TABLE supplier_return_lines (
+    id          INTEGER PRIMARY KEY,
+    return_id   INTEGER NOT NULL REFERENCES supplier_returns (id),
+    variant_id  INTEGER NOT NULL REFERENCES variants (id),
+    location_id INTEGER NOT NULL REFERENCES locations (id),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price  INTEGER NOT NULL CHECK (unit_price >= 0),
+    amount      INTEGER NOT NULL CHECK (amount = quantity * unit_price),
+    value_home  INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX supplier_return_lines_return ON supplier_return_lines (return_id);
+  ${insertOnly('supplier_return_lines', 'Return lines')}
+
+  -- Which payment or credit note pays which purchase (FR-P3). Allocations can be undone; the documents can't.
+  CREATE TABLE supplier_allocations (
+    id          INTEGER PRIMARY KEY,
+    purchase_id INTEGER NOT NULL REFERENCES purchases (id),
+    payment_id  INTEGER REFERENCES supplier_payments (id),
+    return_id   INTEGER REFERENCES supplier_returns (id),
+    amount      INTEGER NOT NULL CHECK (amount > 0),
+    ${MADE},
+    CHECK ((payment_id IS NULL) <> (return_id IS NULL))
+  ) STRICT;
+  CREATE INDEX supplier_allocations_purchase ON supplier_allocations (purchase_id);
+  CREATE INDEX supplier_allocations_payment ON supplier_allocations (payment_id);
+  CREATE INDEX supplier_allocations_return ON supplier_allocations (return_id);
+
+  -- Damaged goods (FR-G8): held in the Damaged location until the Admin decides.
+  CREATE TABLE damage_reports (
+    id                 INTEGER PRIMARY KEY,
+    number             TEXT NOT NULL UNIQUE,
+    variant_id         INTEGER NOT NULL REFERENCES variants (id),
+    quantity           INTEGER NOT NULL CHECK (quantity > 0),
+    reason_id          INTEGER NOT NULL REFERENCES damage_reasons (id),
+    note               TEXT,
+    photo              TEXT,
+    photo_thumb        TEXT,
+    status             TEXT NOT NULL CHECK (status IN ('open', 'written_off', 'returned', 'for_sale', 'repaired')),
+    decided_at         TEXT,
+    decided_by         INTEGER REFERENCES users (id),
+    decision_note      TEXT,
+    sale_price         INTEGER CHECK (sale_price >= 0),
+    supplier_return_id INTEGER REFERENCES supplier_returns (id),
+    ${MADE},
+    CHECK ((status = 'open') = (decided_at IS NULL)),
+    CHECK ((status = 'for_sale') = (sale_price IS NOT NULL))
+  ) STRICT;
+  CREATE INDEX damage_reports_status ON damage_reports (status);
+
+  -- Stock counts (FR-G9): a draft holds the counts; posting writes the differences to the ledger.
+  CREATE TABLE stock_counts (
+    id          INTEGER PRIMARY KEY,
+    number      TEXT NOT NULL UNIQUE,
+    location_id INTEGER NOT NULL REFERENCES locations (id),
+    scope       TEXT NOT NULL CHECK (scope IN ('all', 'category', 'brand')),
+    scope_id    INTEGER,
+    status      TEXT NOT NULL CHECK (status IN ('draft', 'posted', 'cancelled')),
+    note        TEXT,
+    posted_at   TEXT,
+    posted_by   INTEGER REFERENCES users (id),
+    count_date  TEXT,
+    ${MADE},
+    CHECK ((scope = 'all') = (scope_id IS NULL)),
+    CHECK ((status = 'posted') = (posted_at IS NOT NULL))
+  ) STRICT;
+
+  CREATE TABLE stock_count_lines (
+    count_id   INTEGER NOT NULL REFERENCES stock_counts (id),
+    variant_id INTEGER NOT NULL REFERENCES variants (id),
+    counted    INTEGER CHECK (counted >= 0),
+    -- On hand when the count was posted.
+    expected   INTEGER,
+    PRIMARY KEY (count_id, variant_id)
+  ) STRICT, WITHOUT ROWID;
+
+  -- Opening stock and other adjustments typed by the Admin.
+  CREATE TABLE stock_adjustments (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    kind            TEXT NOT NULL CHECK (kind IN ('opening', 'correction')),
+    adjustment_date TEXT NOT NULL,
+    location_id     INTEGER NOT NULL REFERENCES locations (id),
+    note            TEXT,
+    ${MADE}
+  ) STRICT;
+
+  CREATE TABLE stock_adjustment_lines (
+    id            INTEGER PRIMARY KEY,
+    adjustment_id INTEGER NOT NULL REFERENCES stock_adjustments (id),
+    variant_id    INTEGER NOT NULL REFERENCES variants (id),
+    quantity      INTEGER NOT NULL CHECK (quantity <> 0),
+    value         INTEGER NOT NULL
+  ) STRICT;
+  ${insertOnly('stock_adjustment_lines', 'Adjustment lines')}
+`;
+
 export const migrations: string[] = [
   // 1: foundation (Phase 1)
   `
@@ -414,4 +676,5 @@ export const migrations: string[] = [
     BEGIN SELECT RAISE(ABORT, 'The audit log cannot be changed'); END;
   `,
   MASTER_DATA,
+  STOCK_AND_BUYING,
 ];

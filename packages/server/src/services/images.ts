@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invalid } from '../errors';
 
-export type ImageKind = 'products' | 'customers';
+export type ImageKind = 'products' | 'customers' | 'damage';
+const KINDS: readonly string[] = ['products', 'customers', 'damage'];
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const FILE_NAME = /^[0-9a-f]{24}(_t)?\.jpg$/;
@@ -48,7 +49,7 @@ export class ImageStore {
   /** The file for a stored name, or null if the name isn't one of ours or the file is gone. */
   path(name: string): string | null {
     const [kind, file, ...rest] = name.split('/');
-    if (rest.length > 0 || (kind !== 'products' && kind !== 'customers') || !file || !FILE_NAME.test(file)) return null;
+    if (rest.length > 0 || !kind || !KINDS.includes(kind) || !file || !FILE_NAME.test(file)) return null;
     const path = join(this.root, kind, file);
     return existsSync(path) ? path : null;
   }

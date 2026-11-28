@@ -1,13 +1,15 @@
 /** Suppliers ("providers") and consignors (FR-P1). One supplier can do both. */
 import { PlusOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { formatPercent, PAYOUT_KINDS, type PayoutKind, type SupplierSummary } from '@sm/shared';
+import { formatPercent, PAYOUT_KINDS, type PayoutKind, type SupplierBalance, type SupplierSummary } from '@sm/shared';
 import { api } from '../api';
 import { decimalRule, MoneyInput, PercentInput } from '../components/DecimalInput';
 import { PageHeader } from '../components/PageHeader';
-import { useCurrencies, useHome, useMoney, useSuppliers } from '../data';
+import { useCurrencies, useFormatIn, useHome, useMoney, useSuppliers } from '../data';
 import { useAction } from '../notify';
 
 export function SuppliersPage() {
@@ -17,6 +19,8 @@ export function SuppliersPage() {
   const [role, setRole] = useState<'all' | 'sells' | 'consigns'>('all');
   const [editing, setEditing] = useState<SupplierSummary | 'new' | null>(null);
   const money = useMoney();
+  const formatIn = useFormatIn();
+  const payables = useQuery({ queryKey: ['payables'], queryFn: () => api.get<SupplierBalance[]>('/payables') });
 
   const shown = useMemo(() => {
     const text = search.trim().toLowerCase();
@@ -59,7 +63,15 @@ export function SuppliersPage() {
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
         onRow={(supplier) => ({ onDoubleClick: () => setEditing(supplier) })}
         columns={[
-          { title: t('suppliers.name'), render: (_value, supplier) => <Space>{supplier.name}{!supplier.active && <Tag>{t('common.inactive')}</Tag>}</Space> },
+          {
+            title: t('suppliers.name'),
+            render: (_value, supplier) => (
+              <Space>
+                <Link to={`/suppliers/${supplier.id}`}>{supplier.name}</Link>
+                {!supplier.active && <Tag>{t('common.inactive')}</Tag>}
+              </Space>
+            ),
+          },
           {
             title: t('suppliers.role'),
             render: (_value, supplier) => (
@@ -71,6 +83,24 @@ export function SuppliersPage() {
           },
           { title: t('suppliers.contact'), render: (_value, supplier) => [supplier.contactPerson, supplier.phone].filter(Boolean).join(', ') || '—' },
           { title: t('suppliers.currency'), dataIndex: 'currencyCode' },
+          {
+            title: t('suppliers.owed'),
+            align: 'right',
+            render: (_value, supplier) => {
+              const owed = (payables.data ?? []).filter((b) => b.supplierId === supplier.id && b.owed !== 0);
+              return owed.length ? (
+                <Space direction="vertical" size={0}>
+                  {owed.map((b) => (
+                    <Typography.Text key={b.currencyCode} type={b.overdue > 0 ? 'danger' : undefined}>
+                      {formatIn(b.owed, b.currencyCode)}
+                    </Typography.Text>
+                  ))}
+                </Space>
+              ) : (
+                '—'
+              );
+            },
+          },
           { title: t('suppliers.terms'), render: (_value, supplier) => (supplier.sellsToUs ? t('suppliers.termsDays', { count: supplier.paymentTermsDays }) : '—') },
           {
             title: t('suppliers.payout'),

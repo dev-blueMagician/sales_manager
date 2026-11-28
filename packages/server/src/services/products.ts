@@ -25,6 +25,7 @@ import type { Actor } from './audit';
 import { imageUrl, type ImageStore } from './images';
 import { categoryPath } from './lists';
 import { bool, flag, isUnused, isUniqueError, likeText, made, parseTags, removeUnused } from './records';
+import { productStock, unitCostNow } from './stock';
 
 const MAX_PHOTOS = 10;
 
@@ -127,7 +128,8 @@ function variantRow(db: Db, id: number): VariantRow | undefined {
   return db.prepare(`${VARIANT_SELECT} WHERE v.id = ?`).get(id) as VariantRow | undefined;
 }
 
-function toVariant(row: VariantRow, productPrice: number, admin: boolean): VariantDetail {
+function toVariant(db: Db, row: VariantRow, productPrice: number, admin: boolean, stock: ReturnType<typeof productStock>): VariantDetail {
+  const level = stock.get(row.id);
   return {
     id: row.id,
     sizeId: row.size_id,
@@ -141,7 +143,9 @@ function toVariant(row: VariantRow, productPrice: number, admin: boolean): Varia
     price: row.selling_price ?? productPrice,
     reorderLevel: row.reorder_level,
     active: bool(row.active),
-    ...(admin ? { costPrice: row.cost_price } : {}),
+    onHand: level?.store ?? 0,
+    damaged: level?.damaged ?? 0,
+    ...(admin ? { costPrice: row.cost_price, averageCost: unitCostNow(db, row.id) } : {}),
   };
 }
 
@@ -152,6 +156,7 @@ export function getProduct(db: Db, id: number, admin: boolean): ProductDetail {
   const photos = db
     .prepare('SELECT id, file, thumb FROM product_photos WHERE product_id = ? ORDER BY sort_order, id')
     .all(id) as Array<{ id: number; file: string; thumb: string }>;
+  const stock = productStock(db, id);
   const detail: ProductDetail = {
     id: row.id,
     code: row.code,
@@ -171,7 +176,7 @@ export function getProduct(db: Db, id: number, admin: boolean): ProductDetail {
     compareAtPrice: row.compare_at_price,
     sizeScaleId: row.size_scale_id,
     active: bool(row.active),
-    variants: variantRows(db, id).map((variant) => toVariant(variant, row.selling_price, admin)),
+    variants: variantRows(db, id).map((variant) => toVariant(db, variant, row.selling_price, admin, stock)),
     photos: photos.map((photo) => ({ id: photo.id, url: imageUrl(photo.file), thumbUrl: imageUrl(photo.thumb) })),
     createdAt: row.created_at,
   };
@@ -216,6 +221,8 @@ export function listProducts(db: Db, query: ProductQuery, admin: boolean): Produ
          CASE WHEN cp.id IS NULL THEN c.name ELSE cp.name || ' > ' || c.name END AS category_name,
          b.name AS brand_name, o.name AS owner_name,
          (SELECT count(*) FROM variants v WHERE v.product_id = p.id AND v.active = 1) AS variant_count,
+         (SELECT ifnull(sum(sl.quantity), 0) FROM variants v JOIN stock_levels sl ON sl.variant_id = v.id JOIN locations l ON l.id = sl.location_id
+           WHERE v.product_id = p.id AND l.kind <> 'damaged') AS on_hand,
          (SELECT ph.thumb FROM product_photos ph WHERE ph.product_id = p.id ORDER BY ph.sort_order, ph.id LIMIT 1) AS thumb
        FROM products p
        LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN categories cp ON cp.id = c.parent_id
@@ -236,6 +243,7 @@ export function listProducts(db: Db, query: ProductQuery, admin: boolean): Produ
     brand_name: string | null;
     owner_name: string | null;
     variant_count: number;
+    on_hand: number;
     thumb: string | null;
   }>;
   return {
@@ -250,6 +258,7 @@ export function listProducts(db: Db, query: ProductQuery, admin: boolean): Produ
       sellingPrice: row.selling_price,
       compareAtPrice: row.compare_at_price,
       variantCount: row.variant_count,
+      onHand: row.on_hand,
       thumbUrl: imageUrl(row.thumb),
       active: bool(row.active),
       ...(admin ? { costPrice: row.cost_price } : {}),

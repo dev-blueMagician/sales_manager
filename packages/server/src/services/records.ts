@@ -86,3 +86,22 @@ export function parseTags(text: string): string[] {
 export function likeText(text: string): string {
   return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }
+
+/** The next document number in a series, such as P-2026-000123 (one series per prefix and year). */
+export function nextNumber(db: Db, prefix: string, date: string): string {
+  const year = Number(date.slice(0, 4));
+  const row = db
+    .prepare(
+      `INSERT INTO doc_counters (prefix, year, last) VALUES (?, ?, 1)
+       ON CONFLICT (prefix, year) DO UPDATE SET last = last + 1 RETURNING last`,
+    )
+    .get(prefix, year) as { last: number };
+  return `${prefix}-${year}-${String(row.last).padStart(6, '0')}`;
+}
+
+/** A date some days after another, both YYYY-MM-DD. */
+export function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}

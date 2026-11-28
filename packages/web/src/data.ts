@@ -11,6 +11,7 @@ import {
   type CurrencySummary,
   type EshopSummary,
   type ListItem,
+  type Location,
   type MoneyAccountSummary,
   type PaymentMethodSummary,
   type SimpleList,
@@ -61,4 +62,22 @@ export function categoryTree(categories: CategoryItem[] | undefined, options: { 
         .filter((child) => child.parentId === parent.id)
         .map((child) => ({ value: child.id, title: child.name, label: `${parent.name} > ${child.name}` })),
     }));
+}
+
+export const useLocations = () => useQuery({ queryKey: ['stock', 'locations'], queryFn: () => api.get<Location[]>('/locations'), staleTime: 300_000 });
+
+/** Formats minor units in any currency the store has, such as "€ 12.50". */
+export function useFormatIn(): (amount: number | null | undefined, code: string) => string {
+  const currencies = useCurrencies();
+  return (amount, code) => {
+    if (amount === null || amount === undefined) return '';
+    const currency = currencies.data?.find((item) => item.code === code) ?? { symbol: code, decimals: 2 };
+    return formatMoney(amount, currency);
+  };
+}
+
+/** A variant's name for lists: "Linen dress · M / Black". */
+export function variantLabel(item: { title: string; sizeName: string | null; colourName: string | null }): string {
+  const variant = [item.sizeName, item.colourName].filter(Boolean).join(' / ');
+  return variant ? `${item.title} · ${variant}` : item.title;
 }

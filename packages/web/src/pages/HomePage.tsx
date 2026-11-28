@@ -4,8 +4,9 @@ import { Button, Card, List, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { DevicesResponse, StatusResponse, UserSummary } from '@sm/shared';
+import type { DevicesResponse, PayableDue, StatusResponse, UserSummary } from '@sm/shared';
 import { api } from '../api';
+import { useFormatIn } from '../data';
 
 export function HomePage({ status }: { status: StatusResponse }) {
   const { t } = useTranslation();
@@ -16,8 +17,51 @@ export function HomePage({ status }: { status: StatusResponse }) {
         {t('home.welcome', { name: user.displayName })}
       </Typography.Title>
       <Typography.Paragraph type="secondary">{t('home.today', { date: dayjs().format('dddd, D MMMM YYYY') })}</Typography.Paragraph>
-      {user.role === 'admin' ? <GettingStarted /> : <Typography.Paragraph>{t('home.userIntro')}</Typography.Paragraph>}
+      {user.role === 'admin' ? (
+        <>
+          <GettingStarted />
+          <PaymentsDue />
+        </>
+      ) : (
+        <Typography.Paragraph>{t('home.userIntro')}</Typography.Paragraph>
+      )}
     </>
+  );
+}
+
+/** Supplier payments overdue or due within 7 days (FR-P3). */
+function PaymentsDue() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const formatIn = useFormatIn();
+  const due = useQuery({ queryKey: ['payables', 'due'], queryFn: () => api.get<PayableDue[]>('/payables/due') });
+  if (!due.data || due.data.length === 0) return null;
+  return (
+    <Card title={t('home.paymentsDue')} style={{ maxWidth: 760, marginTop: 16 }}>
+      <List
+        dataSource={due.data}
+        renderItem={(item) => (
+          <List.Item
+            actions={[
+              <Button key="open" size="small" onClick={() => navigate(`/purchases/${item.purchaseId}`)}>
+                {t('home.go')}
+              </Button>,
+            ]}
+          >
+            <List.Item.Meta
+              title={`${item.supplierName} · ${formatIn(item.open, item.currencyCode)}`}
+              description={
+                item.daysOverdue > 0 ? (
+                  <Tag color="red">{t('home.overdueDays', { count: item.daysOverdue })}</Tag>
+                ) : (
+                  t('home.dueOn', { date: item.dueDate, number: item.number })
+                )
+              }
+            />
+          </List.Item>
+        )}
+      />
+    </Card>
   );
 }
 

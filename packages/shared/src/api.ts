@@ -123,7 +123,12 @@ export type DataTopic =
   | 'suppliers'
   | 'customers'
   | 'couriers'
-  | 'eshops';
+  | 'eshops'
+  | 'stock'
+  | 'purchases'
+  | 'payables'
+  | 'damage'
+  | 'stock-counts';
 
 export interface CurrencyRef {
   code: string;
@@ -276,8 +281,13 @@ export interface VariantDetail {
   price: number;
   reorderLevel: number | null;
   active: boolean;
+  /** On hand for sale (every location but Damaged), and in the Damaged location. */
+  onHand: number;
+  damaged: number;
   /** Admin only. */
   costPrice?: number | null;
+  /** Admin only: the average cost of one item now (FR-G6). */
+  averageCost?: number;
 }
 
 export interface ProductListItem {
@@ -290,6 +300,8 @@ export interface ProductListItem {
   sellingPrice: number;
   compareAtPrice: number | null;
   variantCount: number;
+  /** On hand for sale, all variants together. */
+  onHand: number;
   thumbUrl: string | null;
   active: boolean;
   /** Admin only. */

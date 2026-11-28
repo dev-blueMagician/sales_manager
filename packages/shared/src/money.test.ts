@@ -121,6 +121,7 @@ describe('formatting', () => {
     expect(formatDecimal(1_234_567, 0)).toBe('1,234,567');
     expect(formatDecimal(1_234_567, 0, { grouping: false })).toBe('1234567');
     expect(formatMoney(123_450, { symbol: 'USD', decimals: 2 })).toBe('USD 1,234.50');
+    expect(formatMoney(-500, { symbol: '$', decimals: 2 })).toBe('-$ 5.00');
   });
 
   it('reads and writes rates', () => {

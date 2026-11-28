@@ -190,11 +190,12 @@ export function listMoneyAccounts(db: Db): MoneyAccountSummary[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.name, a.kind, a.currency_code, a.opening_balance, a.opening_date, a.active,
+         (SELECT ifnull(sum(e.amount), 0) FROM account_entries e WHERE e.account_id = a.id) AS entries,
          (SELECT json_group_array(m.name) FROM payment_methods m WHERE m.account_id = a.id OR (a.kind = 'cash' AND m.type = 'cash')) AS methods
        FROM money_accounts a
        ORDER BY CASE a.kind WHEN 'cash' THEN 0 ELSE 1 END, a.currency_code, a.name`,
     )
-    .all() as Array<AccountRow & { methods: string }>;
+    .all() as Array<AccountRow & { methods: string; entries: number }>;
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -202,8 +203,7 @@ export function listMoneyAccounts(db: Db): MoneyAccountSummary[] {
     currencyCode: row.currency_code,
     openingBalance: row.opening_balance,
     openingDate: row.opening_date,
-    // Payments, transfers and expenses are added to the balance by the phases that record them.
-    balance: row.opening_balance,
+    balance: row.opening_balance + row.entries,
     active: bool(row.active),
     methods: JSON.parse(row.methods) as string[],
   }));
@@ -380,4 +380,37 @@ export function deletePaymentMethod(db: Db, id: number): MethodRow {
 
 export function reorderPaymentMethods(db: Db, ids: readonly number[]): void {
   reorder(db, 'payment_methods', ids);
+}
+
+// ---- Money in and out (FR-C6) ----
+
+/** An account money can be paid from or into now, in `currency`. */
+export function usableAccount(db: Db, accountId: number, currency: string, field = 'accountId'): AccountRow {
+  const account = getMoneyAccount(db, accountId);
+  if (!account || account.active !== 1) throw invalid('Some fields are not valid.', { fields: { [field]: 'Not an active account' } });
+  if (account.currency_code !== currency) throw invalid('Some fields are not valid.', { fields: { [field]: `The account must be in ${currency}` } });
+  return account;
+}
+
+/** Records money in (more than 0) or out (less than 0) of an account. */
+export function addAccountEntry(
+  db: Db,
+  clock: Clock,
+  actor: Actor,
+  entry: { accountId: number; amount: number; kind: string; doc: { type: string; id: number; date: string } },
+): void {
+  if (entry.amount === 0) return;
+  db.prepare(
+    `INSERT INTO account_entries (account_id, amount, kind, doc_type, doc_id, business_date, created_at, created_by, created_device)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(entry.accountId, entry.amount, entry.kind, entry.doc.type, entry.doc.id, entry.doc.date, ...made(clock, actor));
+}
+
+/** The exchange rate for a document: the home currency's is 1; otherwise the one typed, else the day's (FR-C5). */
+export function documentRate(db: Db, currency: string, date: string, typed: number | null): number {
+  if (getCurrency(db, currency)?.is_home === 1) return Number(RATE_SCALE);
+  if (typed !== null) return typed;
+  const rate = rateOn(db, currency, date);
+  if (!rate) throw invalid('Some fields are not valid.', { fields: { rate: `There is no rate for ${currency} on or before ${date}; type one` } });
+  return rate.rate;
 }

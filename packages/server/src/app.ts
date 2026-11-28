@@ -11,11 +11,13 @@ import { csrfCheck, privateNetworkOnly, securityHeaders } from './http/security'
 import { accountRoutes } from './routes/accounts';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
+import { buyingRoutes } from './routes/buying';
 import { customerRoutes } from './routes/customers';
 import { listRoutes } from './routes/lists';
 import { moneyRoutes } from './routes/money';
 import { partnerRoutes } from './routes/partners';
 import { productRoutes } from './routes/products';
+import { stockRoutes } from './routes/stock';
 import { systemRoutes } from './routes/system';
 
 export function createApp(deps: AppDeps): Express {
@@ -28,8 +30,8 @@ export function createApp(deps: AppDeps): Express {
   app.use(securityHeaders);
 
   const api = express.Router();
-  // Photos come as JSON with base64 images, already shrunk by the browser (FR-G12); everything else is small.
-  api.use(['/products/:id/photos', '/customers/:id/photo'], express.json({ limit: '15mb' }));
+  // Photos come as JSON with base64 images, already shrunk by the browser (FR-G12), and imports can be long; the rest is small.
+  api.use(['/products/:id/photos', '/customers/:id/photo', '/damage-reports/:id/photo', '/import/products'], express.json({ limit: '15mb' }));
   api.use(express.json({ limit: '1mb' }));
   api.use(cookieParser());
   api.use(csrfCheck);
@@ -46,6 +48,8 @@ export function createApp(deps: AppDeps): Express {
   api.use(partnerRoutes(deps));
   api.use(productRoutes(deps));
   api.use(customerRoutes(deps));
+  api.use(stockRoutes(deps));
+  api.use(buyingRoutes(deps));
   api.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'There is no such API call.')));
   app.use('/api', api);
 

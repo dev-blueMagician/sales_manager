@@ -1,5 +1,5 @@
 /** The catalogue (FR-G1): search by code, title, SKU or barcode, and filter by category, brand and owner. */
-import { PictureOutlined, PlusOutlined } from '@ant-design/icons';
+import { ImportOutlined, PictureOutlined, PlusOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Avatar, Button, Input, Segmented, Select, Space, Table, Tag, TreeSelect, Typography } from 'antd';
 import { useState } from 'react';
@@ -57,9 +57,14 @@ export function ProductsPage() {
         title={t('products.title')}
         extra={
           isAdmin && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/products/new')}>
-              {t('products.add')}
-            </Button>
+            <>
+              <Button icon={<ImportOutlined />} onClick={() => navigate('/products/import')}>
+                {t('products.import')}
+              </Button>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/products/new')}>
+                {t('products.add')}
+              </Button>
+            </>
           )
         }
       />
@@ -134,6 +139,7 @@ export function ProductsPage() {
           { title: t('products.category'), render: (_value, product) => product.categoryName ?? '—' },
           { title: t('products.brand'), render: (_value, product) => product.brandName ?? '—' },
           { title: t('products.variants'), dataIndex: 'variantCount', width: 90, align: 'right' },
+          { title: t('products.onHand'), dataIndex: 'onHand', width: 90, align: 'right' },
           ...(isAdmin ? [{ title: t('products.cost'), align: 'right' as const, render: (_value: unknown, product: ProductListItem) => (product.ownerName ? '—' : money(product.costPrice)) }] : []),
           { title: t('products.price'), align: 'right', render: (_value, product) => <Price price={product.sellingPrice} compareAt={product.compareAtPrice} /> },
         ]}

@@ -3,6 +3,7 @@ import { Router, type Request } from 'express';
 import {
   addVariantsSchema,
   can,
+  importSchema,
   createProductSchema,
   orderSchema,
   photoUploadSchema,
@@ -11,11 +12,13 @@ import {
   updateProductSchema,
   updateVariantSchema,
   type DataTopic,
+  type Permission,
 } from '@sm/shared';
 import { idParam, notFound, parseInput } from '../errors';
 import { actorOf, guard } from '../http/context';
 import type { AppDeps } from '../http/deps';
 import { writeAudit } from '../services/audit';
+import { importProducts } from '../services/importer';
 import {
   addPhoto,
   addVariants,
@@ -177,12 +180,27 @@ export function productRoutes(deps: AppDeps): Router {
     res.json(commissionPreview(db, idParam(req.params.id)));
   });
 
-  // ---- Stored images: product photos for everyone, customer photos for those who serve customers ----
+  /** Products and opening stock from a spreadsheet (FR-G13); a check run (dryRun) saves nothing. */
+  router.post('/import/products', guard('products.edit'), (req, res) => {
+    const input = parseInput(importSchema, req.body);
+    const result = importProducts(db, clock, actorOf(req), input.rows, input.date, input.dryRun);
+    if (result.saved) {
+      writeAudit(db, clock, actorOf(req), 'products.imported', {
+        details: { rows: input.rows.length, products: result.products, variants: result.variants, quantity: result.quantity, created: result.created },
+      });
+      changed('products', 'stock', 'lists', 'categories', 'size-scales');
+    }
+    res.json(result);
+  });
+
+  // ---- Stored images: each kind for those who may see its records ----
 
   router.get('/images/:kind/:file', (req, res, next) => {
     const kind = req.params.kind;
-    if (kind !== 'products' && kind !== 'customers') return next(notFound('That image'));
-    return guard(kind === 'products' ? 'products.view' : 'customers.edit')(req, res, next);
+    const permissions: Record<string, Permission | undefined> = { products: 'products.view', customers: 'customers.edit', damage: 'damaged.report' };
+    const permission = permissions[String(kind)];
+    if (!permission) return next(notFound('That image'));
+    return guard(permission)(req, res, next);
   });
   router.get('/images/:kind/:file', (req, res) => {
     const path = images.path(`${String(req.params.kind)}/${String(req.params.file)}`);
