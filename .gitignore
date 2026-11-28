@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+
+# Development and test data folders
+.data/
+.data-*/
+
+# Secrets. Vendor key files and keygen logs are never committed, except the mock development pair in /SMKeygen/.
+.env
+.env.*
+*.pem
+*.key
+issued_keys.csv
+!/SMKeygen/
+!/SMKeygen/**

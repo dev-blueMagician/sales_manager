@@ -1,0 +1,111 @@
+/** Helpers for API tests: an app on an in-memory database, with its own key pair, machine code and clock. */
+import { generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { issueLicence, machineCodeFromIdentity } from '@sm/licence';
+import { createApp } from './app';
+import { openDatabase, type Db } from './db/database';
+import { EventHub } from './events';
+import { REQUEST_HEADER } from './http/security';
+import { LicenceService } from './services/licence';
+import { setPasswordCostForTests } from './services/passwords';
+
+setPasswordCostForTests(10);
+
+export const TEST_MACHINE_CODE = machineCodeFromIdentity('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 0x01020304);
+
+export class FakeClock {
+  constructor(public time = Date.parse('2026-11-27T09:00:00Z')) {}
+  now(): number {
+    return this.time;
+  }
+  advance(ms: number): void {
+    this.time += ms;
+  }
+}
+
+export interface TestApp {
+  app: ReturnType<typeof createApp>;
+  db: Db;
+  clock: FakeClock;
+  licence: LicenceService;
+  privateKey: KeyObject;
+  events: EventHub;
+  dataDir: string;
+  /** A browser on the main PC. */
+  mainPc(): Browser;
+  /** A browser on another PC on the store network. */
+  lanPc(): Browser;
+  issueKey(options?: { seats?: number; machineCode?: string; expires?: string | null }): string;
+  close(): void;
+}
+
+export type Browser = ReturnType<typeof browser>;
+
+function browser(app: TestApp['app'], lan: boolean) {
+  const agent = request.agent(app);
+  const headers = (req: request.Test) => (lan ? req.set('x-test-lan', '1') : req);
+  return {
+    get: (url: string) => headers(agent.get(url)),
+    post: (url: string, body: object = {}) => headers(agent.post(url).set(REQUEST_HEADER, '1').send(body)),
+    put: (url: string, body: object = {}) => headers(agent.put(url).set(REQUEST_HEADER, '1').send(body)),
+    patch: (url: string, body: object = {}) => headers(agent.patch(url).set(REQUEST_HEADER, '1').send(body)),
+    delete: (url: string) => headers(agent.delete(url).set(REQUEST_HEADER, '1')),
+    /** A POST without the cross-site protection header. */
+    rawPost: (url: string, body: object = {}) => headers(agent.post(url).send(body)),
+  };
+}
+
+export function createTestApp(): TestApp {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const dataDir = mkdtempSync(join(tmpdir(), 'sales-test-'));
+  const db = openDatabase(':memory:');
+  const clock = new FakeClock();
+  const licence = new LicenceService({ dataDir, publicKey, machineCode: () => TEST_MACHINE_CODE, clock });
+  const events = new EventHub();
+  const app = createApp({ db, licence, clock, events, webDir: null, isLoopback: (req) => req.get('x-test-lan') !== '1' });
+  const issueKey: TestApp['issueKey'] = (options = {}) =>
+    issueLicence(privateKey, {
+      machineCode: options.machineCode ?? TEST_MACHINE_CODE,
+      seats: options.seats ?? 2,
+      issued: '2026-11-27',
+      expires: options.expires ?? null,
+      customer: 'Test store',
+    });
+  return {
+    app,
+    db,
+    clock,
+    licence,
+    privateKey,
+    events,
+    dataDir,
+    mainPc: () => browser(app, false),
+    lanPc: () => browser(app, true),
+    issueKey,
+    close: () => {
+      events.close();
+      db.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export const ADMIN = { username: 'admin', displayName: 'Store Manager', password: 'admin-pass-123' };
+
+/** Activates and completes the first run, then signs the Admin in on a main-PC browser. */
+export async function setUpStore(t: TestApp, options: { seats?: number } = {}): Promise<Browser> {
+  const main = t.mainPc();
+  await main.post('/api/licence/activate', { key: t.issueKey({ seats: options.seats }) }).expect(200);
+  await main
+    .post('/api/setup', {
+      storeName: 'Test store',
+      homeCurrency: { code: 'USD', name: 'US dollar', symbol: '$', decimals: 2 },
+      admin: ADMIN,
+    })
+    .expect(201);
+  await main.post('/api/auth/sign-in', { username: ADMIN.username, password: ADMIN.password }).expect(200);
+  return main;
+}

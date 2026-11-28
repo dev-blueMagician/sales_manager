@@ -1,0 +1,14 @@
+{
+  "name": "@sm/keygen",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SMKeygen: the vendor's licence key and reset code generator. Never shipped to stores.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sm/licence": "0.1.0",
+    "@sm/shared": "0.1.0"
+  }
+}

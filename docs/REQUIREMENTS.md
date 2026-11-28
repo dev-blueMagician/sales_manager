@@ -1,0 +1,786 @@
+# Sales Manager: requirements and architecture
+
+Status: **confirmed for building**, 2026-11-27. The client answered Q1, Q2, Q4, Q5 and Q7. The other points follow
+common practice as defaults D1–D10 (section 18), which the client can ask to change after trying the app.
+
+Companion documents: [PROJECT_PLAN.md](PROJECT_PLAN.md) (phases and schedule) and [GLOSSARY.md](GLOSSARY.md)
+(the trade terms used here, and how they map to the words in the original request).
+
+Items are required unless marked *(Should)*, which are built at the end of their phase if time allows, or *(Could)*,
+which wait until after the pilot.
+
+## 1. Product
+
+A sales and back-office web app for the **clothing department of a store**. It runs on the store's own network, on
+two Windows PCs, and needs no internet. Every sale is recorded as it happens, and stock, money owed and statistics
+follow from those records.
+
+**Who uses it:**
+
+- **Admin**: the store manager. Sets up products, prices, suppliers, payment methods and exchange rates; buys stock;
+  pays suppliers and consignors; sees all statistics.
+- **User**: the sales clerk, who types each transaction during the day: sales, payments, returns, deliveries and
+  customer details. The User never sees costs, profit or balances.
+
+**Three ways of selling** (the original terms in brackets; [GLOSSARY.md](GLOSSARY.md) explains them):
+
+1. **Direct sale**: to a customer in the store, or delivered to them by a courier.
+2. **E-shop sales** ("Consignment Sales"): e-shops list our goods, take orders and keep a commission, usually
+   5–10%. The goods stay in our store, and we deliver them. Because the e-shop never holds the goods, this isn't
+   consignment; it is selling through an online marketplace.
+3. **Consignment in** ("sales on behalf of others"): a consignor leaves goods with us. We sell them and pay the
+   consignor afterwards, either a fixed amount per item or a percentage of the price.
+
+Around these: customer returns and exchanges, returns to suppliers, damaged goods, buying on credit, expenses,
+and statistics.
+
+**Based on:**
+
+- our Restaurant Manager (`../restaurant_manager`): the per-PC licence, the stock ledger that can't be edited,
+  exact integer money and per-entry exchange rates
+- clothing POS systems such as Lightspeed Retail and Shopify POS: products with size and colour variants, barcode
+  labels, sell-through reports
+- consignment software such as ConsignCloud, SimpleConsign and Ricochet: consignor agreements, payouts,
+  consignor statements and the ageing of consigned items.
+
+Section 16 lists what is taken from them.
+
+**Technology:** React 18 in the browser, Node.js 18 on the server, SQLite for the data (section 15).
+
+**Language:** English, built so that another language can be added (D5).
+
+**Tax:** none. Prices are final, receipts show no tax, and no fiscal printer or e-invoice is needed (Q7).
+
+## 2. Two PCs on the store network
+
+```
+  Main PC (the Admin's PC)                        Clerk's PC (at the counter)
+  +---------------------------------+             +----------------------------+
+  | SalesManager Windows service    |    store    | Chrome or Edge only        |
+  |   Node 18 server and API        |    LAN or   |   ADMIN-PC:5180            |
+  |   React app (built files)       |<---Wi-Fi--->|   no data kept on this PC  |
+  |   SQLite database, photos,      |             +----------------------------+
+  |   backups, licence key          |
+  | Chrome/Edge -> localhost:5180   |
+  +---------------------------------+
+```
+
+- **FR-D1** The **Admin's PC** is the **main PC** (Q1). It runs the app as a Windows service that starts with
+  Windows, before anyone signs in, and restarts itself if it stops. All data is kept on it.
+- **FR-D2** The **clerk's PC** uses only a browser, opened at the main PC's address. No data is stored on it: the
+  browser keeps only its device cookie (FR-L4). A desktop shortcut opens the address.
+- **FR-D3** Either PC can be used by the Admin or the User. What can be done depends on who signs in, not on the PC.
+- **FR-D4** **The main PC must be on whenever the store is selling.** If it is off, the clerk's PC can't work, and
+  there is no offline mode (Q1). So the installer sets the main PC never to sleep while plugged in, and sets Windows
+  Update's active hours to the store's opening hours, so it doesn't restart during them. A UPS, and the BIOS setting
+  "power on after power loss", are recommended. Backups (section 13) and FR-L7 cover a main PC that breaks.
+- **FR-D5** **Live updates.** A record saved on one PC shows on the other within 2 seconds: the dashboard, stock
+  levels, deliveries and approval requests update without reloading (Server-Sent Events).
+- **FR-D6** **Two people at once.** Stock is checked inside the transaction that saves a sale, so two sales can't
+  both take the last item. A record edited on both PCs at once is refused on the second save, with "changed by
+  (name) at (time); reload".
+- **FR-D7** The server listens only on the local network. The installer adds a Windows firewall rule for its port
+  (5180 by default, configurable) on private networks only. Settings shows the addresses the clerk's PC can use. The
+  main PC should have a fixed IP address on the router; otherwise its PC name is used.
+- **FR-D8** *(Should)* **HTTPS on the store network.** The installer makes a certificate for the main PC, and the
+  clerk's PC is set once to trust it (a one-time step the Admin does in Windows). The clerk's browser can then use a
+  webcam for customer and product photos (browsers allow cameras only on HTTPS or on the PC itself), and passwords
+  are encrypted over Wi-Fi. Without it, the app works over plain HTTP and photos are chosen from a file.
+
+## 3. Licence
+
+The same scheme as the Restaurant Manager, written for Node with its built-in `crypto` module.
+
+```
+  Main PC                                          Vendor (you)
+  -------                                          ------------
+  Activation page shows the machine code --send--> SMKeygen + private key file
+                                                     signs code + seats + options
+  The server checks the key with the     <--key--- licence key (about 150 characters)
+  public key built into it
+```
+
+- **FR-L1** **Machine code.** On start, the server works out the main PC's machine code: 20 characters such as
+  `7KD2M-Q9X4T-...`, from the Windows MachineGuid and the serial number of the system drive. It uses letters and
+  digits that can't be confused (no I, L, O or U) and ends in a check character, so a mistyped code is rejected.
+  - It stays the same after RAM, network card, USB or Windows update changes.
+  - It changes after Windows is reinstalled or the system disk is replaced, and a new key is then needed. The data
+    is not affected.
+  - It uses a different prefix from the Restaurant Manager, so a key for one product never opens the other.
+- **FR-L2** **Without a valid key, only the activation page.** Every page on both PCs shows the activation page:
+  the machine code with a Copy button, a box to paste the key or load `licence.key`, and Activate. Every API call
+  except activation answers `403 LICENCE_REQUIRED`.
+- **FR-L3** **Licence key.** An Ed25519 signature, made with the vendor's private key, over: the product name, the
+  machine code, the number of **seats** (devices, 2 by default), the issue date, an optional expiry date (for a
+  trial or rental) and the customer's name. The server holds only the public key, so it can check keys but can't
+  make them. A key without an expiry date is permanent.
+- **FR-L4** **Seats (devices).** Every browser that connects gets a device ID, kept in a long-lived cookie. A device
+  is registered once, and the number of registered devices can't go over the seats in the key.
+  - The main PC's own browser (localhost) is registered automatically.
+  - A new device is registered when an Admin signs in on it and gives it a name, such as "Office PC". A User can't
+    sign in on an unregistered device, and is told to ask the Admin.
+  - The Admin can remove a device in Settings to free its seat. Clearing the browser's data loses the cookie, and
+    that device is then registered again.
+- **FR-L5** The key is saved in the data folder and checked on every start and every hour. If the machine code
+  changes, the app goes back to the activation page and shows the new code. The data is untouched.
+- **FR-L6** **Key generator.** `SMKeygen` is a command-line tool for the vendor only, never shipped to the store.
+  - `smkeygen init` creates the vendor key pair once. The private key file is encrypted with a passphrase.
+  - `smkeygen issue <machine code> --seats 2 --customer "..." [--expires 2027-12-31]` issues a licence key.
+  - `smkeygen reset <reset request>` issues a password reset code (FR-A7).
+  - Every key and code it issues is logged in `issued_keys.csv` beside the private key file, which is kept outside
+    the repository. As in the Restaurant Manager, a mock development key pair is committed for development only,
+    and is replaced with a real one before the app goes to a store.
+- **FR-L7** *(Should)* **Moving to a new PC.** If the main PC breaks or is replaced, the app is installed on the new
+  PC, the vendor issues a key for its machine code (SMKeygen's log notes which key it replaces), and the latest
+  backup is restored. The clerk's PC never becomes the main PC, because no data may be kept on it.
+- **FR-L8** **How strong this is.** The server is JavaScript. It is bundled, minified and packed into one
+  `SalesManager.exe` with its own Node runtime, and the licence code is also obfuscated. That stops the app from
+  being copied to another PC and stops casual tampering. A skilled programmer with enough time could still patch
+  it, as with most software. A licence check in a native module, or a USB dongle, can be added later if that
+  matters.
+
+## 4. Accounts, roles and security
+
+- **FR-A1** **First run** (on the main PC, after activation): the store's name, the home currency, and the Admin's
+  username and password, entered twice. A password has at least 8 characters and isn't the username. There is no
+  default password.
+- **FR-A2** **Roles:** Admin and User. The Admin creates User accounts (any number: the licence limits devices,
+  not accounts), resets their passwords and deactivates them.
+- **FR-A3** **What each role can do.** "Approval" means FR-A4. "Setting" means off by default, and the Admin can
+  allow it for Users.
+
+| Action | Admin | User |
+| --- | --- | --- |
+| Sales in the store and for delivery, payments, printing receipts | yes | yes |
+| Discount up to the User's limit (setting, 10% by default) | yes | yes |
+| A bigger discount, or a price below the selling price | yes | approval |
+| Customer return or exchange within the return period, with the sale | yes | yes |
+| A return after the return period, or without the sale | yes | approval |
+| Void a sale (same day only) | yes | approval |
+| Add and edit customers | yes | yes |
+| Report a damaged item | yes | yes (the Admin decides what happens to it) |
+| Deliveries: courier, status, cash handed over by the courier | yes | yes |
+| Day close and cash count | yes | yes |
+| See products, sizes, stock and selling prices | yes | yes |
+| See cost prices, profit, balances and statistics | yes | no: only their own sales today |
+| Products and prices, suppliers, purchases, supplier payments, returns to suppliers | yes | no |
+| E-shop orders (entered as delivery sales) | yes | yes |
+| E-shop settlements | yes | no |
+| Consignment-in receipts and consignor payouts | yes | no |
+| Expenses | yes | setting (petty cash only) |
+| Settings, users, devices, currencies, rates, payment methods, backup, audit log | yes | no |
+
+- **FR-A4** *(Should)* **Approval.** When a User needs approval, they choose one of:
+  - **Admin is here**: the Admin types their PIN on the same screen.
+  - **Ask the Admin**: the request (what, how much and why) appears at once on the Admin's screen on the other
+    PC. The Admin approves or declines it, and the User's screen goes on.
+
+  Each approval is recorded with who asked, who approved and the reason.
+- **FR-A5** **Sign in** with username and password. After 5 failed tries in a row, the account waits 30 seconds,
+  and the wait doubles after each further failure, up to 15 minutes. Sessions use an HTTP-only cookie and end at
+  sign-out or after 12 hours. The Admin also has a **PIN** (4–6 digits), used only for approvals.
+- **FR-A6** **Idle lock** on each device after a time without input (10 minutes by default, settable from 1 to 60),
+  asking for the password. Work in an open form stays underneath. *(Should)* "Switch user" lets the Admin sign in
+  on the User's PC for a moment and then hand it back.
+- **FR-A7** **Forgotten password.** The Admin resets a User's password. A forgotten Admin password uses a vendor
+  reset code, as in the Restaurant Manager: the app shows a reset request code, the vendor's SMKeygen signs it,
+  and the reset code lets the Admin set a new password, once, on this PC only.
+- **FR-A8** **Audit log.** It records who, when and on which device: sign-ins and failed sign-ins, approvals, every
+  record saved, voided or reversed, price changes, settings changes, devices, backups and restores. It never
+  records passwords, PINs or keys. The Admin can filter it by date, person, action and words in the details.
+- **FR-A9** Every record keeps who made it, on which device, and when.
+
+## 5. Currencies and payment methods
+
+- **FR-C1** The **home currency** is chosen at first run. Prices, costs, statistics and assets are in the home
+  currency.
+- **FR-C2** The Admin adds **other currencies** (code, name, symbol, decimal places) and types **exchange rates**
+  by date: "1 USD = 12.3456 in the home currency". There is one rate per currency per day, and a newer rate for the
+  same day replaces it. Rates are never fetched from the internet.
+- **FR-C3** **Payment methods** (the "card names" of the request) are a list the Admin keeps. Each one has:
+  - a type: cash, card, bank transfer, e-wallet or other
+  - a name, such as "Visa, Bank A terminal", "UnionPay" or "Bank B transfer"
+  - a currency: cash takes any active currency; the other methods have a fixed one, usually the home currency
+  - *(Should)* a merchant fee %, which the profit report takes off (FR-R2)
+  - an active flag and a place in the list.
+
+  The list starts with Cash, Visa, Mastercard, Bank transfer and E-wallet (D7). The clerk picks from it when entering
+  a payment. A method that has been used is deactivated, not deleted.
+- **FR-C4** **Split payment.** A sale can be paid in several parts, each with its own method, currency and amount:
+  for example USD 50 in cash and the rest by Visa. The screen shows what is still due, in the home currency and in
+  the chosen currency at today's rate. Cash paid over the total is given back as **change**, in the home currency
+  by default or in another cash currency. Each payment line keeps its own currency, amount, rate and home amount,
+  so changing a rate later never changes past sales.
+- **FR-C5** **Missing rate.** If a currency has no rate for today, the latest earlier rate is used and the screen
+  says how old it is. The Admin's dashboard warns when a rate is more than 1 day old. Only the Admin can override
+  the rate on a single payment.
+- **FR-C6** **Money accounts.** Each cash currency (the cash drawer) and each card, bank or e-wallet method is an
+  account with a running balance: sale payments in; refunds and change out; supplier and consignor payments out;
+  expenses out; and transfers between accounts, such as cash taken to the bank, or the card terminal's payout to
+  the bank. The Admin types the opening balances.
+- **FR-C7** *(Should)* **Day close.** At the end of the day the clerk counts the cash in each currency. The app shows
+  the expected amount, the counted amount and the difference, and keeps them in the day close report with the
+  day's totals by payment method. A difference over a set amount needs approval.
+
+## 6. Products and stock
+
+**Products and variants.** In clothing, one style comes in several sizes and colours. A **product** is the style:
+title, category, brand, prices and photos. Each size-and-colour combination is a **variant**, with its own stock and
+barcode. A product that comes in only one size and colour has one variant, "One size".
+
+- **FR-G1** A **product** has:
+  - a code (generated, and editable) and a title (the "name" of the request)
+  - a category (the "kind" of the request), from a two-level list the Admin edits, such as Women > Dresses
+  - a brand, from a list
+  - *(Should)* gender or age group, season or collection, material, and tags
+  - photos: several, and the first is the main photo
+  - prices (FR-G3)
+  - a default supplier, notes and an active flag
+  - an owner: **our own stock**, or **a consignor's** (section 9.4). A consigned product belongs to one consignor.
+- **FR-G2** **Variants.** The Admin picks a **size scale** (letters XS to 3XL, numbers 34 to 56, children by age,
+  shoes, one size; the scales can be edited) and the colours, and the app makes every combination. Each variant
+  has:
+  - an SKU: product code + size + colour
+  - a barcode: the supplier's, or an in-store EAN-13 that the app makes (EAN prefixes 200–299 are kept for in-store
+    use)
+  - *(Should)* its own selling price or cost price where it differs from the product's, and its own reorder level.
+- **FR-G3** **Prices** (D1), as in Shopify and most POS systems:
+  - **cost price**: what we pay the supplier (the "offered price" of the request). It is the expected cost until
+    the first purchase; after that, the average cost from purchases is used (FR-G6). Only the Admin sees it.
+  - **selling price**: what the customer pays.
+  - *(Should)* **compare-at price**: an optional higher "was" price, shown struck through on the screen and on labels
+    to show a reduction.
+
+  The Admin can change prices at any time, and every change is kept in the price history. Each sale line keeps the
+  price actually charged, so past sales never change. *(Should)* A **markdown** with start and end dates changes
+  the selling price on those days by itself. The Admin sees margin and markup while typing prices.
+- **FR-G4** **Stock ledger.** Every stock change is a movement in a ledger that can't be edited or deleted. On hand
+  is the sum of the movements, for each variant and **location**.
+  - In: purchase, opening stock, customer return, consignment-in receipt, a failed delivery coming back, stock
+    count gain.
+  - Out: sale (including e-shop orders), return to supplier, return to consignor, damaged write-off, stock count
+    loss.
+
+  A wrong entry is corrected by an exact opposite entry; both stay in the ledger.
+- **FR-G5** **Locations.** "Store" is the default location. "Damaged" holds damaged items until the Admin decides
+  what to do with them. *(Could)* A "Storeroom" location. Transfers move stock between locations. E-shops don't
+  hold our goods (Q4), so they have no location.
+- **FR-G6** **Valuation.** Our own stock is valued at **weighted average cost** in the home currency, as in the
+  Restaurant Manager. Consigned goods (section 9.4) are counted but have no value in our assets, because they
+  aren't ours.
+- **FR-G7** **Selling more than is on hand** is refused for the User. The Admin may allow it once, with a reason
+  (for example, the item is on the shelf but was never entered), and it stays flagged until a stock count fixes it.
+- **FR-G8** **Damaged goods.** Anyone can report an item as damaged, with a reason (torn, stained, broken zip,
+  missing button, other), a note and a photo. It moves to the Damaged location. The Admin then picks one of:
+  - **write off**: it leaves stock at its average cost, recorded as a loss
+  - **return to the supplier** (FR-P4)
+  - **sell as damaged**: back on sale at a lower price, marked "damaged" on the receipt
+  - **repaired**: back to the Store location.
+- **FR-G9** **Stock count** (stocktake) of everything, or of one category, brand or location, by scanning barcodes
+  or typing the counts. The app shows expected, counted and the difference, in quantity and value. A count can be
+  saved as a draft. Posting it writes the differences as movements, and the losses show as shrinkage (FR-R13).
+- **FR-G10** *(Should)* **Low stock.** Variants at or below their reorder level are listed, grouped by supplier.
+- **FR-G11** *(Should)* **Barcode labels.** Print price labels (title, size, colour, price and barcode) for new stock
+  or for chosen items, on a label printer or on A4 label sheets. A USB barcode scanner works wherever a product is
+  searched for, including the sale screen.
+- **FR-G12** **Photos** are uploaded from a file, or taken with the webcam on the main PC (FR-D8). The browser
+  shrinks each photo to at most 1600 pixels and makes a thumbnail before uploading, so the data and the backups
+  stay small. Photos are kept as files in the data folder.
+- **FR-G13** *(Should)* **Import** products and opening stock from an Excel or CSV file, for setting up.
+
+## 7. Suppliers and buying on credit
+
+- **FR-P1** A **supplier** (the "provider" of the request) has a name, contact person, phone, address, default
+  currency, payment terms in days, notes and an active flag. A supplier is marked as one or both of:
+  - **sells to us**: we buy their goods
+  - **consigns to us**: we sell their goods for them (section 9.4).
+- **FR-P2** **Purchase** (goods receipt): supplier, date, the supplier's invoice number, currency and rate, and
+  lines with variant, quantity and unit cost. *(Should)* A discount, and extra costs such as shipping or customs,
+  spread over the lines by value so they become part of the cost. Posting a purchase, in one step:
+  - adds the stock and updates the average cost
+  - records what we owe the supplier, due on the invoice date plus the payment terms
+  - records any part paid now (method, currency, amount).
+
+  New products and variants can be made from the purchase form, and their labels printed afterwards.
+- **FR-P3** **Buying on credit.** What we owe is kept per supplier and per currency. A **payment to a supplier**
+  records the date, method, currency, amount, rate and a reference. It is allocated to open purchases, the oldest
+  due first by default, or by hand. Anything left over is a credit with that supplier, used against later
+  purchases. The Admin's dashboard lists what is overdue or due within 7 days.
+- **FR-P4** **Return to supplier** ("returning the goods to the provider"): the supplier, the purchase the goods
+  came from, the lines and quantities, and a reason (damaged, wrong item, unsold). Stock goes out at average cost.
+  It makes a credit note that reduces what we owe, or a refund that we receive.
+- **FR-P5** **Supplier statement** for a period: purchases, returns and payments, with a running balance for each
+  currency. It can be printed, or saved as PDF or Excel.
+- **FR-P6** **Posted purchases aren't edited.** A mistake is reversed, with a reason, and entered again. A purchase
+  can't be reversed once some of its stock has been sold, or while a payment is allocated to it (the payment is
+  unallocated first).
+
+## 8. Customers
+
+- **FR-K1** A **customer** has a name, phone (searched as you type), photo, height (cm) and weight (kg), and
+  optionally gender, birthday, addresses, job, email, social media name, preferred sizes, notes and tags such as
+  VIP. Only a name or a phone number is needed to create one.
+- **FR-K2** **Height and weight on every sale.** A sale can't be saved without the height and weight of the person
+  the clothes are for.
+  - For a known customer they are filled in from the profile. If they have changed, the profile is updated and the
+    old values stay in its measurement history.
+  - For a walk-in customer with no name, only height and weight are typed.
+  - *(Should)* A line can be marked "for someone else", with that person's height and weight, for example a parent
+    buying for a child.
+
+  Each sale keeps its own copy of the values, in centimetres and kilograms (D10).
+- **FR-K3** **Customer history:** purchases, returns, total spent, last visit and the sizes they kept.
+- **FR-K4** *(Should)* **Size advisor.** When height and weight are typed and a product is picked, the screen shows
+  the sizes that people of similar height and weight bought in that category and brand, and didn't return as
+  "wrong size". It needs no extra typing: it uses the height and weight that FR-K2 already requires, and gets
+  better over time.
+- **FR-K5** **Privacy.** Photos and body measurements are personal data. The customer form has a "customer agreed"
+  tick box for the photo. On request, the Admin can erase a customer's personal data: their past sales stay in the
+  statistics without the name, photo or contact details.
+- **FR-K6** *(Could)* A list of this month's birthdays, and a store-credit balance (FR-S14).
+
+## 9. Sales
+
+### 9.1 The sale screen
+
+The clerk's main screen, built for speed with the keyboard and a barcode scanner.
+
+- **FR-S1** **Adding items:** scan a barcode, or type part of a code or title. Matching products show with their
+  photo, the sizes in stock and the price. Picking a size and colour adds the line, with a quantity of 1.
+- **FR-S2** **Price and discount.** The price comes from the product, or its markdown price. A discount can be given
+  on a line or on the whole sale, as a % or an amount, within the User's limit (FR-A3). Consigned items show the
+  consignor's name, and, to the Admin, what the consignor will get.
+- **FR-S3** **Customer:** search by phone or name, add a new one without leaving the screen, or choose walk-in; then
+  height and weight (FR-K2).
+- **FR-S4** **Sale type:** in the store, or for delivery (9.2). An e-shop order is a delivery sale on that
+  e-shop's channel (9.3).
+- **FR-S5** **Payment:** a split payment in any currency (FR-C4). A delivery sale can be paid now, by **cash on
+  delivery**, or partly each. An e-shop order is **paid to the e-shop** (FR-E3).
+- **FR-S6** **Saving**, in one transaction: the sale; its lines, each with its cost at that moment (the average
+  cost, or what the consignor will get); the stock movements; the payments; the delivery; what we owe consignors;
+  and the audit entry. The other PC is told at once (FR-D5). Each sale has a number such as `S-2026-000123`.
+- **FR-S7** *(Should)* **Receipt** on an 80 mm receipt printer or on A5 or A4 paper: the store's name and logo, the
+  lines, discounts, payments, change and the return policy. Chrome and Edge can print without showing the print
+  dialog (kiosk printing, set by the installer's shortcut).
+- **FR-S8** *(Could)* **Hold** a sale to serve someone else, and go back to it.
+- **FR-S9** **Saved sales aren't edited.** A mistake is voided (on the same day, by the Admin or with approval), or
+  put right with a return.
+
+### 9.2 Direct sale with delivery
+
+- **FR-S10** A delivery sale adds: the delivery address and phone (from the customer, editable), the courier, the
+  delivery fee charged to the customer (a line of its own), what we pay the courier, and a note. Stock leaves when
+  the sale is saved.
+- **FR-S11** **Delivery status:** waiting, then with the courier, then delivered, or **failed**. A failed delivery
+  brings the goods back into stock and refunds or cancels what was paid, in one step. The deliveries list shows
+  what is waiting and what is out.
+- **FR-S12** **Cash on delivery (COD).** The courier collects the money from the customer. What each courier holds
+  is tracked until they hand it over: the clerk records the handover (the amount, and the courier's fee if it is
+  taken out of it). The dashboard shows cash still held by couriers, and for how long.
+
+**Couriers** (the "deliverers" of the request) are a list: name, company, phone, default fee and an active flag.
+
+### 9.3 E-shop sales ("Consignment Sales")
+
+E-shops (online shops and marketplaces) list our goods and take orders. The goods stay in our store, and we pack and
+deliver them (9.2). The e-shop takes the customer's money and pays us later, less its commission (Q4). The app
+doesn't connect to the e-shops' systems: their orders are typed in.
+
+- **FR-E1** An **e-shop** has a name, contact, website, currency, settlement period (weekly or monthly), payment
+  terms and a **default commission**.
+- **FR-E2** **Commission rules.** A commission is either a **%** of the price (such as 8%) or a **fixed amount** per
+  item (such as 50). As in marketplaces' fee tables, the most specific rule wins:
+  1. the rule for that product on that e-shop, set on the product's form (Q4: each product can differ)
+  2. *(Should)* the rule for the product's category on that e-shop
+  3. the e-shop's default.
+
+  *(Should)* An e-shop can also have a fixed fee per order, on top.
+- **FR-E3** **Orders.** An e-shop order is entered as a delivery sale (9.2) on that e-shop's channel, with the
+  e-shop's order number. It is paid to the e-shop, so the clerk enters no payment. Stock leaves when it is saved.
+  The e-shop can't see our stock, so the sale screen warns when an item is low, and the clerk tells the e-shop when
+  an ordered item has run out.
+- **FR-E4** **What the e-shop owes us.** Each line keeps its commission rule and amount. A % commission is worked
+  out on the line's price after discounts, without the delivery fee unless the e-shop's setting includes it (D2).
+  The e-shop owes us the order's total, including the delivery fee it collected, less the commission.
+
+  Example: a dress at 1,000 with an 8% commission and a shirt at 500 with a fixed commission of 50, plus a delivery
+  fee of 60. The commission is 80 + 50 = 130, and the e-shop owes us 1,000 + 500 + 60 − 130 = 1,430.
+- **FR-E5** **Returns and failed deliveries** of e-shop orders follow FR-S13 and FR-S11, on that e-shop's channel. A
+  return cancels what the e-shop owed for those goods: their price less their commission. As on the big
+  marketplaces, an e-shop can be set to keep part of its commission on a return (a %, 0 by default), and its fixed
+  per-order fee; that part is recorded as a fee (D3).
+- **FR-E6** **Settlement.** When the e-shop pays (method, currency, amount), the payment is allocated to its orders,
+  the oldest first. Any difference, such as bank charges, is recorded with a reason.
+- **FR-E7** **E-shop statement** for a period: orders, returns, commission, payments and what it still owes.
+
+### 9.4 Consignment in: consignors ("sales on behalf of others")
+
+A consignor leaves goods with us. We sell them like our own and pay the consignor after each sale. Unsold goods go
+back to the consignor.
+
+- **FR-N1** **Consignment-in receipt:** the consignor, the date, *(Should)* the agreement's end date, and lines. Each
+  line makes or uses a product owned by that consignor, with the quantity, our selling price, *(Should)* a minimum
+  price agreed with the consignor, and one of four **payout rules**. All four are supported (Q5):
+
+| Rule | The consignor gets | We keep | Sold for 900 instead of 1,000 |
+| --- | --- | --- | --- |
+| Consignor gets a fixed amount, such as 700 | 700 | the rest | consignor 700, we 200: we bear the discount |
+| Consignor gets a %, such as 70% | 70% of the price | the rest | consignor 630, we 270: shared |
+| We keep a fixed amount, such as 300 | the rest | 300 | consignor 600, we 300: the consignor bears it |
+| We keep a %, such as 30% | the rest | 30% of the price | consignor 630, we 270: shared |
+
+A default rule is kept on each consignor and can be changed on each line; consignment shops commonly use a split
+such as 50/50 or 60/40. When the goods arrive, no money changes hands and nothing is owed.
+
+- **FR-N2** **Selling** consigned items works the same as selling our own (9.1). For each item sold, what we owe the
+  consignor is worked out by its rule from the price after discount, and recorded at once. Clerks may discount
+  consigned items within their usual limit (D4). A sale below the minimum price, or one that would leave us less
+  than nothing under a fixed payout, needs the Admin.
+- **FR-N3** **Paying a consignor:** the Admin pays what is owed (method, currency, amount), for a period or for
+  chosen sales. *(Should)* A payout list shows every consignor who is owed money.
+- **FR-N4** **Customer returns.** If a customer returns a consigned item before the consignor has been paid, what
+  was owed for it is cancelled. If the consignor was already paid, it is taken off their next payout.
+- **FR-N5** **Giving unsold goods back** to the consignor: lines and quantities. Stock leaves; no money moves.
+- **FR-N6** **Damaged consigned goods.** The Admin chooses to return the item to the consignor, or to pay for it:
+  the payout amount under the fixed rule, or an agreed amount.
+- **FR-N7** **Consignor statement:** items received, sold (date, price, payout), given back and still in stock; what
+  was paid and what is owed. It can be printed, or saved as PDF or Excel.
+- **FR-N8** *(Should)* **Ageing.** Consigned items unsold after a set number of days (90 by default), or past the
+  agreement's end date, are listed, so they can be given back or repriced with the consignor.
+
+### 9.5 Customer returns and exchanges ("getting the goods returned")
+
+- **FR-S13** **Return** against a sale, found by its receipt number, the customer, a phone number or the item's
+  barcode. The clerk picks the lines and quantities, a reason (wrong size, faulty, didn't like it, other) and the
+  item's condition:
+  - **can be sold again**: back to Store
+  - **damaged**: to Damaged (FR-G8).
+- **FR-S14** **Refund** of what was paid for the returned lines, after discounts, by the original method by default
+  or another one. A refund in another currency uses today's rate. *(Could)* Or as **store credit** on the
+  customer's account.
+- **FR-S15** **Exchange:** a return and a new sale in one step, as when swapping a size. The difference is paid or
+  refunded.
+- **FR-S16** **Return period** (a setting, 14 days by default). After it, or without the original sale, a User needs
+  approval.
+- **FR-S17** Returns of consigned items also follow FR-N4, returns of e-shop orders FR-E5, and failed deliveries
+  FR-S11.
+
+## 10. Expenses ("consuming")
+
+- **FR-X1** An **expense** has a date, a category (rent, wages, electricity, internet, supplies such as bags,
+  hangers and tags, marketing, repairs, delivery, bank charges, other; the list can be edited; D9), a description,
+  the amount, currency,
+  the money account it was paid from (FR-C6), an optional supplier and *(Should)* a photo of the bill.
+- **FR-X2** Expenses aren't deleted. They are voided with a reason, and stay visible.
+- **FR-X3** *(Should)* **Owner's money:** money the owner puts in or takes out is kept apart from expenses, so it
+  doesn't distort profit.
+
+## 11. Statistics and reports
+
+Reports are for the Admin only. Every report:
+
+- takes a period: today, this week, this month, last month, this **quarter**, this **year**, or chosen dates
+- groups by day, week, month, quarter or year
+- shows a **table or a chart**, switched with one button
+- *(Should)* compares with the previous period, or the same period last year
+- exports to Excel and CSV, and *(Should)* prints or saves as PDF.
+
+**Sales and profit:**
+
+- **FR-R1 Sales summary:** gross sales, discounts, returns, net sales, number of sales, items sold and average sale.
+  Split by channel (store, delivery, each e-shop) and by owner (our goods, consigned goods).
+- **FR-R2 Profit** (the "benefit" of the request):
+
+  ```
+    net sales
+    - cost of goods sold (average cost; for consigned items, what the consignor gets)
+    - e-shop commissions and fees
+    - card merchant fees (FR-C3)
+    - what couriers were paid, less the delivery fees charged to customers
+    = gross profit
+    - expenses (section 10)
+    - damaged goods written off, and stock count losses
+    = net profit
+  ```
+
+  Consigned goods count in sales at their full price, and their profit is only our share. (For the accounts, only
+  our share is our income; the report shows both.)
+
+**By dimension.** Each of these shows quantity sold, net sales, profit and margin, returns, and stock now:
+
+- **FR-R3 By product**, and by variant (size and colour)
+- **FR-R4 By category** (the "kind" of the request)
+- **FR-R5 By brand**
+- **FR-R6 By supplier** (the "provider" of the request), with purchases, returns to them and what we owe them
+- **FR-R7 By courier** (the "deliverer" of the request): deliveries, delivered and failed, fees paid, COD collected
+  and still held, and the average days to deliver
+- **FR-R8 By e-shop:** orders, items sold and returned, commission, and what it owes us
+- **FR-R9 By consignor:** sold, payouts, owed, and unsold stock
+- **FR-R10 By customer:** top customers, and new and returning customers
+- **FR-R11** *(Could)* **By clerk**.
+
+**Stock:**
+
+- **FR-R12 Stock movements** (the "inventory transaction information" of the request): every movement (purchases,
+  sales, customer returns, returns to suppliers, damaged goods, consigned goods received and given back, counts),
+  filtered by type, product, category, location and period, with quantity and value. A summary for each period:
+  opening + in − out = closing.
+- **FR-R13 Stock on hand and value** by category, brand, location and owner, with damaged items and the shrinkage
+  found by counts.
+- **FR-R14** *(Should)* **Sell-through and ageing:** the % of what was received that has sold, by product, brand and
+  season; days in stock; slow movers, and items unsold for 90 days with a suggested markdown.
+- **FR-R15** *(Should)* **Sizes:** which sizes sell in each category, against which sizes are in stock, and the
+  height and weight ranges of the customers who bought each size. This guides which sizes to buy.
+
+**Money:**
+
+- **FR-R16 Expenses** (the "consuming" of the request) by category and period, and as a % of sales.
+- **FR-R17 Assets** (the "asset statistics" of the request), at a date and as a monthly trend:
+
+  ```
+    cash in each currency (at that date's rate) + card, bank and e-wallet balances
+    + our stock, at cost
+    + what e-shops owe us                       + COD cash still held by couriers
+    = assets
+    - what we owe suppliers                     - what we owe consignors
+    = net assets
+  ```
+
+- **FR-R18 Payment methods:** takings by method and currency, and the day close reports (FR-C7).
+- **FR-R19 Statements:** supplier, e-shop and consignor statements (FR-P5, FR-E7, FR-N7).
+
+**Home screens:**
+
+- **Admin dashboard:** sales today (live) and this month against last month, profit this month, the mix of payment
+  methods, approval requests, low stock, deliveries waiting or out, COD still with couriers, e-shop settlements due,
+  consignor payouts due, supplier payments due, old exchange rates, and slow movers.
+- **User home:** their own sales today (number and total), deliveries to deal with, and buttons for New sale, Return
+  or exchange, Customers, Deliveries and Day close.
+
+## 12. Settings
+
+- Store name, address, phone and logo; receipt header and footer; return policy text.
+- Users, devices (FR-L4) and the Admin PIN.
+- Currencies and exchange rates; payment methods (FR-C3).
+- Lists: categories, brands, size scales, colours, return reasons, damage reasons, expense categories.
+- Limits for Users: discount limit, return period, the cash difference that needs approval, and the "setting" items
+  of FR-A3.
+- Idle lock minutes; the days after which consigned items and slow movers are flagged.
+- Printing: receipt paper size and label layout.
+
+## 13. Backup and data
+
+- **FR-B1** A backup of the database and the photos is made automatically every day, using SQLite's online backup
+  (safe while the app is in use). The last 30 are kept in the data folder. A failed backup is shown on the Admin's
+  dashboard.
+- **FR-B2** *(Should)* **A copy off the main PC.** Following the usual 3-2-1 rule (three copies, on two kinds of
+  storage, one kept elsewhere), the backup is also copied to a USB drive the Admin has chosen, whenever it is plugged
+  in. The dashboard reminds the Admin when the last such copy is more than 7 days old. The clerk's PC is never used
+  for backups (Q1). *(Could)* These copies are protected with a password, because they hold customers' personal
+  data.
+- **FR-B3** **Restore** needs the Admin's password. The file is checked first: it must be a Sales Manager database of
+  this version or older, pass SQLite's integrity checks, and have stock equal to its ledger. If any check fails,
+  nothing changes. The current data is saved as a backup before the restore.
+- **FR-B4** **Nothing that has been used is deleted.** Records are deactivated, voided or reversed. Only drafts can be
+  deleted.
+- **FR-B5** *(Should)* **Demo data** for training: a separate demo database with a few months of example sales,
+  consignments and deliveries.
+
+## 14. Non-functional requirements
+
+- **NFR-1 Platform.** Main PC: Windows 10 or 11, 64-bit (Q2). Either PC: a current Chrome or Edge. Screens work at
+  1366 × 768 and larger.
+- **NFR-2 Offline.** No internet is needed or used: no online fonts, maps, updates or telemetry. Everything the
+  browser loads comes from the main PC.
+- **NFR-3 Exact numbers.** Money is kept as whole minor units (such as cents), exchange rates as whole units of
+  10⁻¹⁰, and quantities as whole items. Conversions use JavaScript's BigInt, never floating point, and round half
+  away from zero, in one shared function used by both the browser and the server.
+- **NFR-4 Integrity in the database.** Foreign keys, checks and triggers: the stock ledger can't be edited, and stock
+  levels always equal the ledger. Every change of more than one step is one transaction. Only the server writes to
+  the database.
+- **NFR-5 Speed.** Search as you type answers within 0.3 seconds, saving a sale takes under 1 second, and reports
+  over 3 years of data open within 3 seconds.
+- **NFR-6 The clerk's speed.** A one-item cash sale to a known customer takes under 30 seconds with a scanner.
+  Everything on the sale screen can be done from the keyboard.
+- **NFR-7 Security.** Passwords and PINs are hashed with scrypt (built into Node) and a random salt. Session cookies
+  are HTTP-only and same-site. Every request's role is checked on the server, not just hidden on the screen. Input
+  is validated on the server (zod). Uploads are limited to images under 10 MB. Text people type is always shown as
+  plain text.
+- **NFR-8 Reliability.** The service restarts itself after a crash. SQLite runs in WAL mode. A UPS for the main PC is
+  recommended.
+- **NFR-9 Language.** English. All text goes through a translation layer (react-i18next), so another language can be
+  added without changing code. Dates and numbers follow the chosen format.
+- **NFR-10 Tests.** Money, stock, consignment, commission, profit and licence rules have unit tests. Every API route
+  has tests for its rules and its roles. The main flows (sale, split payment, exchange, delivery with COD, an e-shop
+  order, consignment in, day close) have end-to-end browser tests.
+
+## 15. Architecture
+
+### Technology
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Runtime | **Node.js 18.20 LTS** (the last 18.x) | Below 20, as asked. Node 16 is too old for today's tools: Vite, Express 5 and others need 18. Neither 16 nor 18 gets security fixes any more; that is acceptable only because the app never touches the internet (Q2). |
+| Server | Express 5, with zod for validation | Small and widely known; the zod schemas are shared with the browser |
+| Database | SQLite, through better-sqlite3 **11.x** | One file, nothing to install, fast, easy to back up. better-sqlite3 12 dropped Node 18, so 11.x is pinned. |
+| Browser app | React 18, TypeScript, Vite 6, Ant Design 5, TanStack Query, React Router | Ant Design has ready-made tables, forms and date pickers for back-office screens, translated into many languages. Vite 7 needs Node 20, so 6 is used. |
+| Charts | Apache ECharts | Line, bar and pie charts |
+| Live updates | Server-Sent Events | Built into browsers; no extra library |
+| Barcodes | JsBarcode | Labels and receipts |
+| Crypto | Node's built-in `crypto` only | Ed25519 for licences, scrypt for passwords, secure random numbers |
+| Packaging | esbuild, then @yao-pkg/pkg | One `SalesManager.exe` with Node 18 inside, plus the SQLite module beside it |
+| Service and installer | WinSW, Inno Setup | Runs the exe as a Windows service; the installer sets up the service, the firewall rule and the shortcuts |
+| Tests | Vitest, Supertest, Playwright | |
+
+All are free for commercial use (MIT, Apache 2.0 or similar). Exact versions are fixed in Phase 1, after checking
+that each runs on Node 18.20.
+
+### Layers
+
+```
+  Browser (React)          screens and forms; no business rules except the shared money helper
+       |  JSON over HTTP, and Server-Sent Events
+       v
+  API routes (Express)     licence check -> device -> session -> role check -> zod validation
+       |
+       v
+  Services                 every rule, calculation and audit entry; one transaction per change
+       |
+       v
+  Repositories             SQL and migrations
+       |
+       v
+  SQLite (sales.db)        foreign keys, checks and triggers as the last defence
+```
+
+### Repository layout
+
+```
+sales-manager/
+  package.json             npm workspaces
+  packages/shared/         money and rate helpers, zod schemas, roles and permissions, types
+  packages/server/         db/ (migrations), licence/, auth/, services/, routes/, events/
+  packages/web/            the React app
+  tools/keygen/            SMKeygen, vendor only, never shipped
+  tools/package/           builds the exe; WinSW config; Inno Setup script
+  docs/
+```
+
+### Data model (main tables)
+
+```
+  users, sessions, devices, approvals, audit_log, settings
+  lists: categories, brands, size_scales, colours, reasons
+  currencies --< exchange_rates
+  payment_methods            accounts --< account_entries (every money in and out; transfers)
+
+  categories, brands --< products --< variants --< stock_movements >-- locations
+                            |                     (insert-only; each row names the document that caused it)
+                            +-- owner: us, or a consignor (a supplier), with the payout rule
+
+  suppliers --< purchases --< purchase_lines        suppliers --< consignment_receipts --< lines
+            --< supplier_returns --< lines                     --< consignor_returns --< lines
+            --< supplier_payments --< allocations              --< consignor_payables >-- sale_lines
+                                                               --< consignor_payouts
+  customers --< customer_measurements
+
+  sales --< sale_lines >-- variants        (price charged, discount, cost at the time, height and weight)
+        --< sale_payments >-- payment_methods
+        --< deliveries >-- couriers --< courier_handovers
+  customer_returns --< return_lines, refunds          (an exchange links a return to a sale)
+
+  eshops --< sales (an e-shop order is a sale on that e-shop's channel, with its commission)
+         --< eshop_settlements --< allocations
+  expenses        day_closes --< cash_counts
+```
+
+- **Money rows carry their own currency, rate and home amount**, so changing a rate never changes the past.
+- **Snapshots.** A sale line keeps the title, size, colour, price, discount, cost and (for a consigned item) the
+  payout as they were then. Later changes to products or prices don't change past sales or profit.
+- **The ledger is the truth.** `stock_movements` is insert-only, enforced by triggers, and on-hand figures are kept
+  equal to it.
+- **Dates.** Business dates are local calendar dates. The time each row was made is kept in UTC.
+
+### Key flows
+
+- **Start.** Read the licence, open the database and run any new migrations, then start serving. Each request
+  passes: licence valid, device registered, signed in, role allowed, input valid; then the service runs.
+- **Saving a sale**, in one transaction: check the stock of every line; write the sale and its lines with their
+  cost snapshots; write the stock movements; convert and write the payments and change; the delivery; what we owe
+  consignors; and the audit entry. After the commit, the other PC is told.
+- **Average cost.** A purchase recalculates the variant's average cost. Anything going out leaves at the current
+  average cost.
+
+### Files on the main PC
+
+- Program: `C:\Program Files\SalesManager\`
+- Data: `C:\ProgramData\SalesManager\`, which holds `sales.db`, `licence.key`, `images\`, `backups\` and `logs\`.
+
+## 16. Reference apps, and what this plan takes from them
+
+| Idea | Seen in | In this plan |
+| --- | --- | --- |
+| Products with size and colour variants, stock for each | Lightspeed Retail, Shopify POS | required (FR-G2) |
+| Exchange in one step | clothing POS systems | required (FR-S15) |
+| Consignor agreements, payouts and statements | ConsignCloud, SimpleConsign, Ricochet | required (9.4) |
+| Cash-on-delivery tracking per courier | delivery-based shops | required (FR-S12) |
+| Commission per product, fixed or %, the most specific rule winning | marketplaces' fee tables | required (FR-E2) |
+| Barcode labels and scanning | most retail POS systems | *(Should)* FR-G11 |
+| Sell-through %, ageing, markdown suggestions | Lightspeed Retail | *(Should)* FR-R14 |
+| Size reports to guide buying | clothing POS systems | *(Should)* FR-R15 |
+| Ageing of consigned items | consignment software | *(Should)* FR-N8 |
+| Day close with a cash count per currency | most POS systems | *(Should)* FR-C7 |
+| Manager approval of discounts, voids and returns | most POS systems | *(Should)* FR-A4, here sent live to the other PC |
+| Card fees taken into profit | accounting-aware POS systems | *(Should)* FR-C3 |
+| Size advisor from height and weight | online fashion shops' fit finders | *(Should)* FR-K4, using the height and weight already required |
+| Consignor web portal, e-shop connections, loyalty points, gift cards, text messages | various | later (section 17) |
+
+## 17. Not in the first version
+
+- Connecting to card terminals: the clerk records which card was used, and the terminal stays separate.
+- Connecting to e-shops' systems: their orders are typed in.
+- More than one store, use from outside the store, cloud sync, a phone app.
+- Purchase orders to suppliers.
+- Loyalty points, gift cards, layaway, and text or WhatsApp messages to customers.
+- A web portal for consignors.
+
+Any of these can be added later.
+
+## 18. Decisions and defaults
+
+**Answered by the client** on 2026-11-27:
+
+- **Q1 The two PCs.** The main PC is the Admin's PC. The clerk's PC only uses a browser: no data is stored on it,
+  and there is no offline mode (section 2).
+- **Q2 Node.** It must be below 20, so Node 18.20 is used.
+- **Q4 E-shops.** E-shops don't hold our goods; we keep and deliver them. Every e-shop takes the customer's money
+  and pays us later, less its commission. The commission can be different for each product, as a fixed amount or a
+  % (section 9.3).
+- **Q5 Consignment in.** All four kinds of payout rule are supported (FR-N1).
+- **Q7 Tax.** No tax, and no fiscal printer or e-invoices.
+
+**Defaults.** Where the answer wasn't clear, the app follows common practice in retail software. The client can ask
+for any of these to change after trying the app.
+
+- **D1 Prices** (Q3, the "offered price"): cost price, selling price and an optional compare-at price, as in
+  Shopify and most POS systems (FR-G3). If "offered price" meant the price on the tag before bargaining, the
+  compare-at price covers it.
+- **D2 What an e-shop's % commission is taken on** (Q4): the goods' price after discounts, without the delivery
+  fee. A setting per e-shop adds the delivery fee, as some marketplaces do (FR-E4).
+- **D3 E-shop commission on returns** (Q4): given back in full, as most marketplaces do. An e-shop can be set to keep
+  part of it, and its fixed per-order fee (FR-E5).
+- **D4 Prices of consigned goods** (Q5): the store sets the selling price, with an optional minimum agreed with the
+  consignor. Clerks may discount within their usual limit, and the payout rule decides who bears the discount
+  (FR-N2).
+- **D5 Language** (Q6): English, ready for translation (NFR-9).
+- **D6 Hardware** (Q8): none is needed. A USB barcode scanner, any printer (80 mm receipt or A4) and a webcam are
+  used if present. With no printer, receipts are shown on screen or saved as PDF, and labels are left out.
+- **D7 Currencies and payment methods** (Q9): the home currency is picked at first run from the standard currency
+  list (ISO 4217). The payment methods list starts with Cash, Visa, Mastercard, Bank transfer and E-wallet, and the
+  Admin edits it (FR-C3).
+- **D8 Deliveries** (Q10): a courier can be the store's own staff or a courier company, and cash on delivery is
+  supported (9.2).
+- **D9 "Consuming"** (Q11): expenses, with a "Supplies" category for things that get used up, such as bags,
+  hangers and tags (section 10).
+- **D10 Height and weight** (Q12): once per sale, and a line can name someone else's (FR-K2); in centimetres and
+  kilograms.

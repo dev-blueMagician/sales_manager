@@ -1,0 +1,35 @@
+{
+  "name": "sales-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sales and back-office web app for a store's clothing department",
+  "workspaces": [
+    "packages/shared",
+    "packages/licence",
+    "packages/server",
+    "packages/web",
+    "tools/keygen"
+  ],
+  "engines": {
+    "node": ">=18.20.0 <19"
+  },
+  "scripts": {
+    "dev:server": "npm run dev -w @sm/server",
+    "dev:web": "npm run dev -w @sm/web",
+    "build": "npm run build -w @sm/web",
+    "start": "npm run start -w @sm/server",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "npm run build && playwright test",
+    "keygen": "tsx tools/keygen/src/cli.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.61.1",
+    "@types/node": "^18.19.130",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8.3",
+    "vitest": "^3.2.7"
+  }
+}
