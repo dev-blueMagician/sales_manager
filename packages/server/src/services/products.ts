@@ -6,6 +6,7 @@ import {
   type Audience,
   type CommissionKind,
   type CommissionRule,
+  type CommissionSource,
   type CreateProductInput,
   type PriceChange,
   type ProductCommissionPreview,
@@ -22,6 +23,7 @@ import { isoUtc, type Clock } from '../clock';
 import type { Db } from '../db/database';
 import { conflict, invalid, notFound } from '../errors';
 import type { Actor } from './audit';
+import { consignmentTerms } from './consignment';
 import { imageUrl, type ImageStore } from './images';
 import { categoryPath } from './lists';
 import { bool, flag, isUnused, isUniqueError, likeText, made, parseTags, removeUnused } from './records';
@@ -187,6 +189,8 @@ export function getProduct(db: Db, id: number, admin: boolean): ProductDetail {
     detail.costPrice = row.cost_price;
     detail.defaultSupplierId = row.default_supplier_id;
     detail.commissions = commissions.map((rule) => ({ eshopId: rule.eshop_id, rule: { kind: rule.kind, value: rule.value } }));
+    const terms = consignmentTerms(db, id);
+    detail.consignment = terms ? { rule: terms.rule, minPrice: terms.minPrice } : null;
   }
   return detail;
 }
@@ -587,31 +591,38 @@ export function setProductCommissions(db: Db, productId: number, input: z.infer<
   })();
 }
 
+/**
+ * The commission rule an e-shop takes on a product, and which level it comes from: the product's own rule, its
+ * category's or the parent category's, or the e-shop's default (FR-E2). The sale screen and the product page both use it.
+ */
+export function eshopCommissionRule(
+  db: Db,
+  eshop: { id: number; commission_kind: CommissionKind; commission_value: number },
+  productId: number,
+): { rule: CommissionRule; source: CommissionSource } {
+  const product = db.prepare('SELECT p.category_id, c.parent_id FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?').get(productId) as
+    | { category_id: number | null; parent_id: number | null }
+    | undefined;
+  const ruleOf = (row: unknown): CommissionRule | null => {
+    const found = row as { kind: CommissionKind; value: number } | undefined;
+    return found ? { kind: found.kind, value: found.value } : null;
+  };
+  const categoryRule = db.prepare('SELECT kind, value FROM eshop_category_commissions WHERE eshop_id = ? AND category_id = ?');
+  return resolveCommission({
+    product: ruleOf(db.prepare('SELECT kind, value FROM product_commissions WHERE product_id = ? AND eshop_id = ?').get(productId, eshop.id)),
+    categories: [product?.category_id ?? null, product?.parent_id ?? null].map((categoryId) => (categoryId === null ? null : ruleOf(categoryRule.get(eshop.id, categoryId)))),
+    eshop: { kind: eshop.commission_kind, value: eshop.commission_value },
+  });
+}
+
 /** The rule each active e-shop would use for this product, and which level it comes from. */
 export function commissionPreview(db: Db, productId: number): ProductCommissionPreview[] {
-  const product = productRow(db, productId);
-  if (!product) throw notFound('That product');
-  const parentId = product.category_id === null
-    ? null
-    : ((db.prepare('SELECT parent_id FROM categories WHERE id = ?').get(product.category_id) as { parent_id: number | null } | undefined)?.parent_id ?? null);
+  if (!productRow(db, productId)) throw notFound('That product');
   const eshops = db.prepare('SELECT id, name, commission_kind, commission_value FROM eshops WHERE active = 1 ORDER BY name').all() as Array<{
     id: number;
     name: string;
     commission_kind: CommissionKind;
     commission_value: number;
   }>;
-  const ruleOf = (row: { kind: CommissionKind; value: number } | undefined): CommissionRule | null =>
-    row ? { kind: row.kind, value: row.value } : null;
-  const productRule = db.prepare('SELECT kind, value FROM product_commissions WHERE product_id = ? AND eshop_id = ?');
-  const categoryRule = db.prepare('SELECT kind, value FROM eshop_category_commissions WHERE eshop_id = ? AND category_id = ?');
-  return eshops.map((eshop) => {
-    const resolved = resolveCommission({
-      product: ruleOf(productRule.get(productId, eshop.id) as { kind: CommissionKind; value: number } | undefined),
-      categories: [product.category_id, parentId].map((categoryId) =>
-        categoryId === null ? null : ruleOf(categoryRule.get(eshop.id, categoryId) as { kind: CommissionKind; value: number } | undefined),
-      ),
-      eshop: { kind: eshop.commission_kind, value: eshop.commission_value },
-    });
-    return { eshopId: eshop.id, eshopName: eshop.name, ...resolved };
-  });
+  return eshops.map((eshop) => ({ eshopId: eshop.id, eshopName: eshop.name, ...eshopCommissionRule(db, eshop, productId) }));
 }

@@ -79,7 +79,7 @@ export function DeliveriesPage() {
         pagination={{ pageSize: 50, hideOnSinglePage: true }}
         columns={[
           { title: t('sales.number'), render: (_value, d) => <a onClick={() => setSale(d.saleId)}>{d.saleNumber}</a> },
-          { title: t('sale.customer'), render: (_value, d) => d.customerName ?? '—' },
+          { title: t('sale.customer'), render: (_value, d) => (d.eshopName ? <Tag color="blue">{`${d.eshopName}${d.eshopOrderNo ? ` · ${d.eshopOrderNo}` : ''}`}</Tag> : (d.customerName ?? '—')) },
           {
             title: t('sale.address'),
             render: (_value, d) => (

@@ -227,6 +227,12 @@ export function Receipt({ sale, store }: { sale: SaleDetail; store: ReceiptStore
               <td className="receipt-amount">{money(sale.cod)}</td>
             </tr>
           )}
+          {sale.eshopName && (
+            <tr>
+              <td>{t('receipt.paidTo', { name: sale.eshopName, order: sale.eshopOrderNo ?? '' })}</td>
+              <td className="receipt-amount">{money(sale.total)}</td>
+            </tr>
+          )}
         </tbody>
       </table>
       {store.returnPolicy && <div className="receipt-policy">{store.returnPolicy}</div>}

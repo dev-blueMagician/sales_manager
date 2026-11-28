@@ -14,9 +14,10 @@ import { made, nextNumber } from './records';
 import { failSale, recordMoney } from './sales';
 
 const SELECT = `
-  SELECT d.*, s.number AS sale_number, c.name AS customer_name, k.name AS courier_name,
+  SELECT d.*, s.number AS sale_number, c.name AS customer_name, k.name AS courier_name, e.name AS eshop_name, s.eshop_order_no,
     (SELECT sum(quantity) FROM sale_lines WHERE sale_id = d.sale_id) AS items
-  FROM deliveries d JOIN sales s ON s.id = d.sale_id LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN couriers k ON k.id = d.courier_id`;
+  FROM deliveries d JOIN sales s ON s.id = d.sale_id LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN couriers k ON k.id = d.courier_id
+    LEFT JOIN eshops e ON e.id = s.eshop_id`;
 
 interface Row {
   id: number;
@@ -37,6 +38,8 @@ interface Row {
   fail_reason: string | null;
   note: string | null;
   items: number;
+  eshop_name: string | null;
+  eshop_order_no: string | null;
 }
 
 function toDetail(row: Row): DeliveryDetail {
@@ -59,6 +62,8 @@ function toDetail(row: Row): DeliveryDetail {
     failReason: row.fail_reason,
     note: row.note,
     items: row.items,
+    eshopName: row.eshop_name,
+    eshopOrderNo: row.eshop_order_no,
   };
 }
 
@@ -123,10 +128,13 @@ export function updateDelivery(db: Db, clock: Clock, actor: Actor, id: number, i
         db.prepare("UPDATE deliveries SET status = 'delivered', out_at = ifnull(out_at, ?), done_at = ? WHERE id = ?").run(now, now, id);
         break;
       }
-      case 'failed':
+      case 'failed': {
         failSale(db, clock, actor, row.sale_id);
-        db.prepare("UPDATE deliveries SET status = 'failed', done_at = ?, fail_reason = ? WHERE id = ?").run(now, input.reason, id);
-        break;
+        // A delivery that ends before any courier took it, such as an order the customer cancelled, is cancelled.
+        const status: DeliveryStatus = courierId === null ? 'cancelled' : 'failed';
+        db.prepare('UPDATE deliveries SET status = ?, done_at = ?, fail_reason = ? WHERE id = ?').run(status, now, input.reason, id);
+        return { from: row.status, to: status };
+      }
     }
     return { from: row.status, to: input.status };
   })();

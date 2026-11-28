@@ -428,7 +428,8 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
   the sale is saved.
 - **FR-S11** **Delivery status:** waiting, then with the courier, then delivered, or **failed**. A failed delivery
   brings the goods back into stock and refunds or cancels what was paid, in one step. The deliveries list shows
-  what is waiting and what is out.
+  what is waiting and what is out. A delivery that ends before any courier took it, such as an order the customer
+  cancelled, is marked cancelled rather than failed; the goods and the money come back the same way.
 - **FR-S12** **Cash on delivery (COD).** The courier collects the money from the customer. What each courier holds
   is tracked until they hand it over: the clerk records the handover (the amount, and the courier's fee if it is
   taken out of it). The dashboard shows cash still held by couriers, and for how long.
@@ -458,23 +459,47 @@ doesn't connect to the e-shops' systems: their orders are typed in.
 
   *(Should)* An e-shop can also have a fixed fee per order, on top. Fixed amounts are in the home currency, like the
   prices they are taken from.
+  - The category rule is looked for on the product's own category, then on its parent category.
+  - The product page shows which rule each e-shop would use, and the sale uses the same rule.
 - **FR-E3** **Orders.** An e-shop order is entered as a delivery sale (9.2) on that e-shop's channel, with the
   e-shop's order number. It is paid to the e-shop, so the clerk enters no payment. Stock leaves when it is saved.
   The e-shop can't see our stock, so the sale screen warns when an item is low, and the clerk tells the e-shop when
   an ordered item has run out.
+  - The order number and the delivery address and phone are required. The delivery is handled as in 9.2, with
+    nothing to collect on delivery.
+  - The warning shows when the order leaves the item at or below its reorder level, or with none left.
+  - The clerk enters e-shop orders but doesn't see the commission; the Admin sees it on the sale.
+  - Height and weight are required on e-shop orders as on every sale (FR-K2). *To confirm with the client: the clerk
+    may not know them for an online order.*
 - **FR-E4** **What the e-shop owes us.** Each line keeps its commission rule and amount. A % commission is worked
   out on the line's price after discounts, without the delivery fee unless the e-shop's setting includes it (D2).
   The e-shop owes us the order's total, including the delivery fee it collected, less the commission.
 
   Example: a dress at 1,000 with an 8% commission and a shirt at 500 with a fixed commission of 50, plus a delivery
   fee of 60. The commission is 80 + 50 = 130, and the e-shop owes us 1,000 + 500 + 60 − 130 = 1,430.
+  - The e-shop's fee per order is taken off too.
+  - When the e-shop takes its commission on the delivery fee as well (D2), it takes its default % on it.
+  - What each e-shop owes is a ledger in the home currency: each order adds, and returns, failed deliveries, voids
+    and payments take off.
 - **FR-E5** **Returns and failed deliveries** of e-shop orders follow FR-S13 and FR-S11, on that e-shop's channel. A
   return cancels what the e-shop owed for those goods: their price less their commission. As on the big
   marketplaces, an e-shop can be set to keep part of its commission on a return (a %, 0 by default), and its fixed
   per-order fee; that part is recorded as a fee (D3).
+  - The e-shop refunds its customer, so no money is paid back at the counter, and goods from an e-shop order
+    aren't exchanged at the counter.
+  - A failed delivery is a return of the whole order: the e-shop keeps its fee per order and its share of the
+    lines' commission; its commission on the delivery fee goes back with the fee.
+  - A void, which is a mistake put right on the same day, cancels the order completely.
 - **FR-E6** **Settlement.** When the e-shop pays (method, currency, amount), the payment is allocated to its orders,
   the oldest first. Any difference, such as bank charges, is recorded with a reason.
+  - The money goes into any account, in its currency, at the day's rate unless the Admin types one.
+  - The difference is in the home currency, and can be either way. A small balance can be settled by a difference
+    alone.
+  - Orders are paid oldest first: what each order is owed after its returns is worked out from the payments, so
+    nothing is allocated by hand.
+  - A payment entered by mistake is reversed: the money leaves the account again, and the orders are owed again.
 - **FR-E7** **E-shop statement** for a period: orders, returns, commission, payments and what it still owes.
+  It is printed, or saved as PDF, from the browser.
 
 ### 9.4 Consignment in: consignors ("sales on behalf of others")
 
@@ -495,21 +520,48 @@ back to the consignor.
 A default rule is kept on each consignor and can be changed on each line; consignment shops commonly use a split
 such as 50/50 or 60/40. When the goods arrive, no money changes hands and nothing is owed.
 
+- The rule and the minimum price belong to the product, set by its latest receipt. They can be changed on the
+  product page when they are agreed again with the consignor (FR-N8).
+- A product with neither its own rule nor its consignor's usual rule can't be sold until one is set.
+- The selling price is the product's; the receipt keeps a copy of it.
+- A receipt entered by mistake is reversed while none of its goods have left stock.
+- Each receipt can print the goods' price labels (FR-G11).
+
 - **FR-N2** **Selling** consigned items works the same as selling our own (9.1). For each item sold, what we owe the
   consignor is worked out by its rule from the price after discount, and recorded at once. Clerks may discount
   consigned items within their usual limit (D4). A sale below the minimum price, or one that would leave us less
   than nothing under a fixed payout, needs the Admin.
+  - For the clerk it is a discount approval (FR-A4), with the reason in the request. The Admin's own sales need none.
+  - The sale screen shows the consignor's name on the item, and to the Admin what the consignor will get.
+  - A consigned line's cost is what the consignor gets, so the profit on it is what we keep.
 - **FR-N3** **Paying a consignor:** the Admin pays what is owed (method, currency, amount), for a period or for
   chosen sales. *(Should)* A payout list shows every consignor who is owed money.
+  - What we owe each consignor is a ledger in the home currency. A payout pays the entries picked (goods sold, and
+    damaged goods paid for), all of them by default; a period is chosen by picking.
+  - It is paid from an account in the home currency; paying in another currency means a transfer first, as for
+    suppliers.
+  - A payout made by mistake is reversed: the money comes back into the account, and what it paid is owed again.
 - **FR-N4** **Customer returns.** If a customer returns a consigned item before the consignor has been paid, what
   was owed for it is cancelled. If the consignor was already paid, it is taken off their next payout.
+  - Both come to the same: every payout takes off all the goods brought back that no payout has taken off yet. A
+    payout that would come to nothing or less can't be made.
+  - The same applies to a voided sale or a failed delivery.
+  - A consigned item brought back without its sale comes off at what its rule gives for the price typed.
 - **FR-N5** **Giving unsold goods back** to the consignor: lines and quantities. Stock leaves; no money moves.
+  The goods can come from the Store or the Damaged location. A mistake is reversed, and the goods come back.
 - **FR-N6** **Damaged consigned goods.** The Admin chooses to return the item to the consignor, or to pay for it:
   the payout amount under the fixed rule, or an agreed amount.
+  - Paid for, the item is written off as our loss. A consignor's goods are never simply written off.
+  - The item can also be repaired, or sold at a lower price; the consignor then gets what their rule gives at that
+    price.
 - **FR-N7** **Consignor statement:** items received, sold (date, price, payout), given back and still in stock; what
   was paid and what is owed. It can be printed, or saved as PDF or Excel.
+  - Goods brought back by customers are listed too, with what came off. Printing and PDF are from the browser;
+    Excel comes with the other exports in Phase 6.
 - **FR-N8** *(Should)* **Ageing.** Consigned items unsold after a set number of days (90 by default), or past the
   agreement's end date, are listed, so they can be given back or repriced with the consignor.
+  - The number of days is a setting.
+  - Goods are taken to sell oldest first, so the items on hand are the latest received.
 
 ### 9.5 Customer returns and exchanges ("getting the goods returned")
 
@@ -750,8 +802,8 @@ sales-manager/
 
   suppliers --< purchases --< purchase_lines        suppliers --< consignment_receipts --< lines
             --< supplier_returns --< lines                     --< consignor_returns --< lines
-            --< supplier_payments --< allocations              --< consignor_payables >-- sale_lines
-                                                               --< consignor_payouts
+            --< supplier_payments --< allocations              --< consignor_entries >-- sale_lines, return_lines
+                                                               --< consignor_payouts --< payout lines >-- entries
   customers --< customer_measurements
 
   sales --< sale_lines >-- variants        (price charged, discount, cost at the time, height and weight)
@@ -760,7 +812,7 @@ sales-manager/
   customer_returns --< return_lines, refunds          (an exchange links a return to a sale)
 
   eshops --< sales (an e-shop order is a sale on that e-shop's channel, with its commission)
-         --< eshop_settlements --< allocations
+         --< eshop_entries (what it owes: orders, returns, payments)  --< eshop_settlements
   expenses        day_closes --< cash_counts
 ```
 

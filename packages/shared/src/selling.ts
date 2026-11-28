@@ -67,7 +67,10 @@ export function priceSale(lines: readonly LineToPrice[], saleDiscount: Discount,
   return { lines: priced, listTotal, goods, discount: listTotal - goods, deliveryFee, total: goods + deliveryFee };
 }
 
-/** What a consignor gets for a line sold at `net` (FR-N1, FR-N2): never less than nothing, never more than the price. */
+/**
+ * What a consignor gets for a line sold at `net` (FR-N1, FR-N2): never less than nothing. Under a fixed payout it can be
+ * more than the price, which needs the Admin (`consignmentPriceProblem`).
+ */
 export function consignorPayout(rule: PayoutRule | null, net: number, quantity: number): number {
   if (!rule) return 0;
   switch (rule.kind) {
@@ -179,8 +182,11 @@ export const saleInputSchema = z
     /** The height and weight of the person the clothes are for (FR-K2). */
     heightCm: heightSchema,
     weightKg: weightSchema,
-    channel: z.enum(['store', 'delivery']).default('store'),
+    channel: z.enum(['store', 'delivery', 'eshop']).default('store'),
+    /** Delivery sales and e-shop orders are delivered (FR-S10, FR-E3). */
     delivery: deliveryInputSchema.nullable().default(null),
+    /** An e-shop order: the e-shop, and its order number (FR-E3). */
+    eshop: z.object({ eshopId: idSchema, orderNo: required(40) }).nullable().default(null),
     lines: z.array(saleLineInputSchema).min(1, 'Add at least one item').max(200),
     saleDiscount: discountSchema,
     payments: z.array(paymentInputSchema).max(10).default([]),
@@ -192,7 +198,10 @@ export const saleInputSchema = z
     /** The Admin's reason for selling more than is on hand (FR-G7). */
     oversellReason: text(200),
   })
-  .refine((sale) => (sale.channel === 'delivery') === (sale.delivery !== null), { message: 'Fill in the delivery', path: ['delivery'] });
+  .refine((sale) => (sale.channel !== 'store') === (sale.delivery !== null), { message: 'Fill in the delivery', path: ['delivery'] })
+  .refine((sale) => (sale.channel === 'eshop') === (sale.eshop !== null), { message: 'Pick the e-shop', path: ['eshop'] })
+  // An e-shop order is paid to the e-shop (FR-S5).
+  .refine((sale) => sale.channel !== 'eshop' || sale.payments.length === 0, { message: 'An e-shop order is paid to the e-shop', path: ['payments'] });
 export type SaleInput = z.infer<typeof saleInputSchema>;
 
 export const voidSaleSchema = z.object({
@@ -287,6 +296,8 @@ export const salesSettingsSchema = z.object({
   returnPeriodDays: z.number().int().min(0).max(365),
   /** A cash count difference above this needs the Admin (FR-C7). */
   cashDifferenceLimit: moneySchema,
+  /** Consigned goods unsold for this many days are listed for giving back or repricing (FR-N8). */
+  consignmentAgeDays: z.number().int().min(1).max(3650).default(90),
 });
 export type SalesSettings = z.infer<typeof salesSettingsSchema>;
 

@@ -2,11 +2,13 @@
  * Customer returns and exchanges (section 9.5). Goods come back at exactly the cost they left at, so profit stays
  * right; the refund is the price paid for them after discounts. An exchange is a return and a new sale in one step.
  */
-import { formatMoney, toHome, valueOut, type ReturnDetail, type ReturnInput, type SaleInput } from '@sm/shared';
+import { consignorPayout, eshopReturn, formatMoney, toHome, valueOut, type ReturnDetail, type ReturnInput, type SaleInput } from '@sm/shared';
 import { localDate, type Clock } from '../clock';
 import type { Db } from '../db/database';
 import { conflict, invalid, notFound } from '../errors';
 import { useApproval } from './approvals';
+import { consignmentTerms, consignorEntry } from './consignment';
+import { eshopEntry, eshopRow } from './eshopAccounts';
 import { homeCurrency } from './money';
 import { addDays, made, nextNumber } from './records';
 import { createSale, recordMoney, resolvePayment, type Seller } from './sales';
@@ -23,14 +25,25 @@ interface SaleLineRow {
   net: number;
   cost: number;
   payout: number;
+  commission: number;
+  consignor_id: number | null;
 }
 
-/** What is left of a sale line after earlier returns: its quantity, refund, cost and payout. */
+/** What is left of a sale line after earlier returns: its quantity, refund, cost, payout and e-shop commission. */
 function remainingOf(db: Db, line: SaleLineRow) {
   const back = db
-    .prepare('SELECT ifnull(sum(quantity), 0) AS quantity, ifnull(sum(refund), 0) AS refund, ifnull(sum(cost), 0) AS cost, ifnull(sum(payout), 0) AS payout FROM return_lines WHERE sale_line_id = ?')
-    .get(line.id) as { quantity: number; refund: number; cost: number; payout: number };
-  return { quantity: line.quantity - back.quantity, net: line.net - back.refund, cost: line.cost - back.cost, payout: line.payout - back.payout };
+    .prepare(
+      `SELECT ifnull(sum(quantity), 0) AS quantity, ifnull(sum(refund), 0) AS refund, ifnull(sum(cost), 0) AS cost, ifnull(sum(payout), 0) AS payout,
+         ifnull(sum(commission), 0) AS commission FROM return_lines WHERE sale_line_id = ?`,
+    )
+    .get(line.id) as { quantity: number; refund: number; cost: number; payout: number; commission: number };
+  return {
+    quantity: line.quantity - back.quantity,
+    net: line.net - back.refund,
+    cost: line.cost - back.cost,
+    payout: line.payout - back.payout,
+    commission: line.commission - back.commission,
+  };
 }
 
 /** The share of `total` for `quantity` of `left` items: the last item takes exactly what remains. */
@@ -46,13 +59,18 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
   const settings = getSalesSettings(db);
   if (!db.prepare('SELECT 1 FROM return_reasons WHERE id = ?').get(input.reasonId)) throw fieldError('reasonId', 'No such reason');
 
-  let sale: { id: number; number: string; status: string; sale_date: string; customer_id: number | null } | undefined;
+  let sale: { id: number; number: string; status: string; sale_date: string; customer_id: number | null; eshop_id: number | null } | undefined;
   if (input.saleId !== null) {
-    sale = db.prepare('SELECT id, number, status, sale_date, customer_id FROM sales WHERE id = ?').get(input.saleId) as typeof sale;
+    sale = db.prepare('SELECT id, number, status, sale_date, customer_id, eshop_id FROM sales WHERE id = ?').get(input.saleId) as typeof sale;
     if (!sale) throw fieldError('saleId', 'No such sale');
     if (sale.status !== 'completed') throw conflict('That sale was voided, or its delivery failed: there is nothing to return.');
     const delivery = db.prepare('SELECT status FROM deliveries WHERE sale_id = ?').get(sale.id) as { status: string } | undefined;
     if (delivery && delivery.status !== 'delivered') throw conflict("That sale hasn't been delivered yet. If the delivery failed, mark it failed on the Deliveries page.");
+    // The e-shop took the customer's money, so it refunds them; we take the goods back and it owes us less (FR-E5).
+    if (sale.eshop_id !== null) {
+      if (mode === 'exchange') throw conflict("Goods from an e-shop order can't be exchanged here: take them back, and the e-shop refunds its customer.");
+      if (input.refunds.length > 0) throw fieldError('refunds', 'The e-shop refunds its customer: no money is paid back here');
+    }
   }
 
   // Each line's refund, cost and payout: a share of what the sale line has left, or for a return without the sale,
@@ -62,7 +80,9 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
   const lines = input.lines.map((line, index) => {
     if (sale) {
       if (line.saleLineId === null) throw fieldError(`lines.${index}.saleLineId`, 'Pick the line of the sale');
-      const saleLine = db.prepare('SELECT id, sale_id, variant_id, quantity, net, cost, payout FROM sale_lines WHERE id = ?').get(line.saleLineId) as SaleLineRow | undefined;
+      const saleLine = db.prepare('SELECT id, sale_id, variant_id, quantity, net, cost, payout, commission, consignor_id FROM sale_lines WHERE id = ?').get(line.saleLineId) as
+        | SaleLineRow
+        | undefined;
       if (!saleLine || saleLine.sale_id !== sale.id || saleLine.variant_id !== line.variantId) throw fieldError(`lines.${index}.saleLineId`, 'Not a line of that sale');
       const left = remainingOf(db, saleLine);
       const earlier = input.lines.slice(0, index).filter((other) => other.saleLineId === line.saleLineId).reduce((sum, other) => sum + other.quantity, 0);
@@ -72,11 +92,21 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
         refund: share(left.net, left.quantity, line.quantity),
         cost: share(left.cost, left.quantity, line.quantity),
         payout: share(left.payout, left.quantity, line.quantity),
+        commission: share(left.commission, left.quantity, line.quantity),
+        consignorId: saleLine.consignor_id,
       };
     }
     if (line.unitRefund === null) throw fieldError(`lines.${index}.unitRefund`, 'Type the price paid');
-    if (!db.prepare('SELECT 1 FROM variants WHERE id = ?').get(line.variantId)) throw fieldError(`lines.${index}.variantId`, 'No such item');
-    return { ...line, refund: line.unitRefund * line.quantity, cost: unitCostNow(db, line.variantId) * line.quantity, payout: 0 };
+    const variant = db.prepare('SELECT product_id FROM variants WHERE id = ?').get(line.variantId) as { product_id: number } | undefined;
+    if (!variant) throw fieldError(`lines.${index}.variantId`, 'No such item');
+    const refund = line.unitRefund * line.quantity;
+    // A consignor's item without its sale: what they were owed for it is taken to follow its rule at the price paid.
+    const terms = consignmentTerms(db, variant.product_id);
+    if (terms) {
+      const payout = consignorPayout(terms.rule, refund, line.quantity);
+      return { ...line, refund, cost: payout, payout, commission: 0, consignorId: terms.consignorId };
+    }
+    return { ...line, refund, cost: unitCostNow(db, line.variantId) * line.quantity, payout: 0, commission: 0, consignorId: null };
   });
   const credit = lines.reduce((sum, line) => sum + line.refund, 0);
 
@@ -107,8 +137,8 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
     );
     const doc = { type: 'return', id, date: today };
     const insertLine = db.prepare(
-      `INSERT INTO return_lines (return_id, sale_line_id, variant_id, quantity, condition, refund, cost, payout, damage_report_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO return_lines (return_id, sale_line_id, variant_id, quantity, condition, refund, cost, payout, damage_report_id, commission)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const damageReason = (db.prepare('SELECT id FROM damage_reasons WHERE active = 1 ORDER BY sort_order, id').get() as { id: number } | undefined)?.id;
     for (const line of lines) {
@@ -132,9 +162,27 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
             .run(nextNumber(db, 'DMG', today), line.variantId, line.quantity, damageReason, `Brought back damaged by a customer: ${number}`, ...made(clock, actor)).lastInsertRowid,
         );
       }
-      insertLine.run(id, line.saleLineId, line.variantId, line.quantity, line.condition, line.refund, line.cost, line.payout, reportId);
+      const lineId = Number(
+        insertLine.run(id, line.saleLineId, line.variantId, line.quantity, line.condition, line.refund, line.cost, line.payout, reportId, line.commission).lastInsertRowid,
+      );
+      // The consignor is no longer owed for it: before a payout that cancels it, after one it comes off the next (FR-N4).
+      if (line.consignorId !== null) consignorEntry(db, clock, actor, { consignorId: line.consignorId, kind: 'return', amount: -line.payout, returnLineId: lineId, date: today });
     }
-    if (mode === 'refund') refund(db, clock, seller, { returnId: id, saleId: input.saleId, amount: credit, refunds: input.refunds, today });
+    if (sale && sale.eshop_id !== null) {
+      const keep = eshopRow(db, sale.eshop_id)!.return_keep_bp;
+      const changes = lines.map((line) => eshopReturn(line.refund, line.commission, keep));
+      eshopEntry(db, clock, actor, {
+        eshopId: sale.eshop_id,
+        kind: 'return',
+        amount: changes.reduce((sum, change) => sum + change.change, 0),
+        fee: changes.reduce((sum, change) => sum + change.kept, 0),
+        saleId: sale.id,
+        returnId: id,
+        date: today,
+      });
+    } else if (mode === 'refund') {
+      refund(db, clock, seller, { returnId: id, saleId: input.saleId, amount: credit, refunds: input.refunds, today });
+    }
     return { id, credit };
   })();
 }

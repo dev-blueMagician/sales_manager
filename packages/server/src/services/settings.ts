@@ -12,6 +12,7 @@ const DEFAULTS = {
   discount_limit_bp: '1000',
   return_period_days: '14',
   cash_difference_limit: '1000',
+  consignment_age_days: '90',
 } as const;
 
 type SettingKey = keyof typeof DEFAULTS;
@@ -55,6 +56,7 @@ export function getSalesSettings(db: Db): SalesSettings {
     discountLimitBasisPoints: whole(getSetting(db, 'discount_limit_bp'), 1000, 10_000),
     returnPeriodDays: whole(getSetting(db, 'return_period_days'), 14, 365),
     cashDifferenceLimit: whole(getSetting(db, 'cash_difference_limit'), 1000, Number.MAX_SAFE_INTEGER),
+    consignmentAgeDays: whole(getSetting(db, 'consignment_age_days'), 90, 3650) || 90,
   };
 }
 
@@ -67,4 +69,5 @@ export function setSalesSettings(db: Db, settings: SalesSettings): void {
   setSetting(db, 'discount_limit_bp', String(settings.discountLimitBasisPoints));
   setSetting(db, 'return_period_days', String(settings.returnPeriodDays));
   setSetting(db, 'cash_difference_limit', String(settings.cashDifferenceLimit));
+  setSetting(db, 'consignment_age_days', String(settings.consignmentAgeDays));
 }

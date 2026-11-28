@@ -21,6 +21,9 @@ export interface SaleSummary {
   deliveryStatus: DeliveryStatus | null;
   createdBy: string | null;
   returned: boolean;
+  /** For an e-shop order (FR-E3). */
+  eshopName: string | null;
+  eshopOrderNo: string | null;
 }
 
 export interface SaleListResponse {
@@ -57,6 +60,9 @@ export interface SaleLineDetail {
   cost?: number;
   payout?: number;
   oversold?: boolean;
+  /** Admin only: what the e-shop takes for the line, and the rule it came from (FR-E4). */
+  commission?: number;
+  commissionRule?: { kind: 'percent' | 'fixed'; value: number; source: 'product' | 'category' | 'eshop' } | null;
 }
 
 export interface SalePaymentDetail {
@@ -88,6 +94,9 @@ export interface DeliveryDetail {
   failReason: string | null;
   note: string | null;
   items: number;
+  /** For an e-shop order. */
+  eshopName: string | null;
+  eshopOrderNo: string | null;
 }
 
 export interface SaleDetail extends SaleSummary {
@@ -108,6 +117,10 @@ export interface SaleDetail extends SaleSummary {
   returns: Array<{ id: number; number: string; date: string; credit: number }>;
   /** Why it can't be voided now, or null (FR-S9). */
   voidBlock: string | null;
+  /** Admin only, for an e-shop order: its commission (with any on the delivery fee), its fee per order, and what the e-shop owes for it (FR-E4). */
+  eshopCommission?: number;
+  eshopOrderFee?: number;
+  eshopDue?: number;
 }
 
 export interface ReceiptStore {

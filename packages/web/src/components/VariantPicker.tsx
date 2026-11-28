@@ -16,6 +16,8 @@ interface VariantPickerProps {
   autoFocus?: boolean;
   /** Leave out consigned items, as on a purchase. */
   ownOnly?: boolean;
+  /** Only this consignor's goods, as on a consignment receipt. */
+  ownerId?: number;
   style?: React.CSSProperties;
 }
 
@@ -24,7 +26,7 @@ function isExact(hit: VariantHit, text: string): boolean {
   return hit.barcode?.toUpperCase() === value || hit.sku.toUpperCase() === value;
 }
 
-export function VariantPicker({ onPick, placeholder, autoFocus, ownOnly, style }: VariantPickerProps) {
+export function VariantPicker({ onPick, placeholder, autoFocus, ownOnly, ownerId, style }: VariantPickerProps) {
   const { t } = useTranslation();
   const notify = useNotify();
   const [text, setText] = useState('');
@@ -32,6 +34,7 @@ export function VariantPicker({ onPick, placeholder, autoFocus, ownOnly, style }
   const latest = useRef(0);
   /** Counts picks, so a lookup started before a pick doesn't pick again when it returns. */
   const picks = useRef(0);
+  const allowed = (hit: VariantHit) => (ownOnly ? !hit.consigned : ownerId === undefined || hit.consignorId === ownerId);
 
   useEffect(() => {
     const query = text.trim();
@@ -44,17 +47,22 @@ export function VariantPicker({ onPick, placeholder, autoFocus, ownOnly, style }
       api
         .get<VariantHit[]>(`/variants/search?q=${encodeURIComponent(query)}&limit=30`)
         .then((found) => {
-          if (call === latest.current) setHits(ownOnly ? found.filter((hit) => !hit.consigned) : found);
+          if (call === latest.current) setHits(found.filter(allowed));
         })
         .catch(() => undefined);
     }, 200);
     return () => clearTimeout(timer);
-  }, [text, ownOnly]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, ownOnly, ownerId]);
 
   function pick(hit: VariantHit) {
     picks.current += 1;
     if (ownOnly && hit.consigned) {
       notify.error(t('picker.consigned'));
+      return;
+    }
+    if (!allowed(hit)) {
+      notify.error(t('picker.notTheirs'));
       return;
     }
     onPick(hit);

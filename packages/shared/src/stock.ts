@@ -158,12 +158,15 @@ export const damageReportSchema = z.object({
   note: text(500),
 });
 
-export const DAMAGE_DECISIONS = ['write_off', 'repaired', 'for_sale'] as const;
+/** What the Admin does with damaged goods (FR-G8); a consignor's are given back or paid for, never written off (FR-N6). */
+export const DAMAGE_DECISIONS = ['write_off', 'repaired', 'for_sale', 'return_consignor', 'pay_consignor'] as const;
 export const damageDecisionSchema = z
   .object({
     decision: z.enum(DAMAGE_DECISIONS),
     /** The lower price it is sold at, for "sell as damaged". */
     salePrice: moneySchema.nullable().default(null),
+    /** What the consignor is paid for it, for "pay the consignor"; left out, the fixed payout (FR-N6). */
+    amount: moneySchema.nullable().default(null),
     note: text(500),
   })
   .refine((value) => value.decision !== 'for_sale' || value.salePrice !== null, { message: 'Required', path: ['salePrice'] });

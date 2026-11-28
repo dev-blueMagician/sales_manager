@@ -32,6 +32,7 @@ export function SupplierAccountPage() {
         title={supplier.data?.name ?? ''}
         extra={
           <>
+            {supplier.data?.consignsToUs && <Button onClick={() => navigate(`/consignment/consignors/${supplierId}`)}>{t('consignment.consignorAccount')}</Button>}
             {supplier.data?.sellsToUs && <Button onClick={() => navigate(`/purchases/new?supplier=${supplierId}`)}>{t('purchases.add')}</Button>}
             <Button onClick={() => navigate('/supplier-returns/new')}>{t('returns.returnGoods')}</Button>
             <Button type="primary" onClick={() => setPaying(true)}>

@@ -3,14 +3,16 @@
  * Each line keeps its prices and its cost at that moment, so later changes never change past sales or profit.
  */
 import {
+  consignmentPriceProblem,
   consignorPayout,
+  eshopFailed,
+  eshopOrder,
   formatPercent,
   fromHome,
   priceSale,
   RATE_SCALE,
   settle,
   type PaymentInput,
-  type PayoutKind,
   type Role,
   type SaleDetail,
   type SaleInput,
@@ -23,7 +25,10 @@ import type { Db } from '../db/database';
 import { ApiError, conflict, forbidden, invalid, notFound } from '../errors';
 import { useApproval } from './approvals';
 import type { Actor } from './audit';
+import { consignmentTerms, consignorEntry } from './consignment';
+import { eshopEntry, eshopRow, eshopTerms, type EshopRow } from './eshopAccounts';
 import { addAccountEntry, getCurrency, homeCurrency, rateOn } from './money';
+import { eshopCommissionRule } from './products';
 import { likeText, made, nextNumber } from './records';
 import { getSalesSettings } from './settings';
 import { deliveryOfSale } from './deliveries';
@@ -144,8 +149,6 @@ interface VariantInfo {
   price: number;
   active: number;
   owner_supplier_id: number | null;
-  payout_kind: PayoutKind | null;
-  payout_value: number | null;
 }
 
 function variantInfo(db: Db, variantId: number, field: string): VariantInfo {
@@ -153,9 +156,8 @@ function variantInfo(db: Db, variantId: number, field: string): VariantInfo {
     .prepare(
       `SELECT v.id AS variant_id, p.id AS product_id, p.title, v.sku, s.name AS size_name, c.name AS colour_name,
          ifnull(v.selling_price, p.selling_price) AS price, (v.active = 1 AND p.active = 1) AS active,
-         p.owner_supplier_id, sup.payout_kind, sup.payout_value
+         p.owner_supplier_id
        FROM variants v JOIN products p ON p.id = v.product_id LEFT JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
-       LEFT JOIN suppliers sup ON sup.id = p.owner_supplier_id
        WHERE v.id = ?`,
     )
     .get(variantId) as VariantInfo | undefined;
@@ -211,13 +213,47 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
     deliveryFee,
   );
 
-  // Discounts beyond the User's limit, or a lower price, need the Admin (FR-A3, FR-A4).
-  // Approvals needed are checked, and used up, only as the sale is saved.
+  // A consignor's goods: what the consignor gets for each line (FR-N2).
+  const terms = infos.map((info, index) => {
+    if (info.owner_supplier_id === null) return null;
+    const found = consignmentTerms(db, info.product_id)!;
+    if (!found.rule) throw fieldError(`lines.${index}.variantId`, `What the consignor gets for ${info.sku} isn't set yet: the Admin sets it on its consignment receipt or product`);
+    return found;
+  });
+
+  // Discounts beyond the User's limit, or a lower price, need the Admin (FR-A3, FR-A4); so does selling a consignor's
+  // goods below their minimum price, or for less than a fixed payout (FR-N2). Approvals needed are checked, and used
+  // up, only as the sale is saved.
   const needs: Array<Parameters<typeof useApproval>[4]> = [];
   const largest = Math.max(0, ...totals.lines.map((line) => line.discountBp));
-  if (seller.role !== 'admin' && largest > settings.discountLimitBasisPoints) {
-    needs.push({ kind: 'discount', value: largest, message: `A discount of ${formatPercent(largest)} is over the clerk's limit of ${formatPercent(settings.discountLimitBasisPoints)}.` });
+  if (seller.role !== 'admin') {
+    const reasons: string[] = [];
+    if (largest > settings.discountLimitBasisPoints) {
+      reasons.push(`A discount of ${formatPercent(largest)} is over the clerk's limit of ${formatPercent(settings.discountLimitBasisPoints)}.`);
+    }
+    terms.forEach((found, index) => {
+      const problem = found ? consignmentPriceProblem(found, totals.lines[index]!.net, input.lines[index]!.quantity) : null;
+      if (problem === 'below_minimum') reasons.push(`${infos[index]!.sku} would sell below the consignor's minimum price.`);
+      if (problem === 'loss') reasons.push(`${infos[index]!.sku} would sell for less than the consignor gets.`);
+    });
+    if (reasons.length > 0) needs.push({ kind: 'discount', value: largest, message: reasons.join(' ') });
   }
+
+  // An e-shop order: each line's commission by the rule that wins for it, and what the e-shop owes (FR-E2, FR-E4).
+  let eshop: EshopRow | null = null;
+  if (input.channel === 'eshop') {
+    eshop = eshopRow(db, input.eshop!.eshopId) ?? null;
+    if (!eshop || eshop.active !== 1) throw fieldError('eshop.eshopId', 'Not an active e-shop');
+    if (exchange) throw conflict("An exchange can't be an e-shop order.");
+  }
+  const commissionRules = eshop ? infos.map((info) => eshopCommissionRule(db, eshop!, info.product_id)) : null;
+  const order = eshop
+    ? eshopOrder(
+        totals.lines.map((line, index) => ({ net: line.net, quantity: input.lines[index]!.quantity, rule: commissionRules![index]!.rule })),
+        deliveryFee,
+        eshopTerms(eshop),
+      )
+    : null;
 
   // Selling more than is on hand (FR-G7).
   const store = locationId(db, 'store');
@@ -268,14 +304,16 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
     const id = Number(
       db
         .prepare(
-          `INSERT INTO sales (number, sale_date, channel, customer_id, height_cm, weight_kg, list_total, goods_total, discount_total, delivery_fee, total,
-             cod_amount, note, created_at, created_by, created_device)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO sales (number, sale_date, channel, eshop_id, eshop_order_no, customer_id, height_cm, weight_kg, list_total, goods_total, discount_total,
+             delivery_fee, total, cod_amount, eshop_commission, eshop_order_fee, eshop_due, note, created_at, created_by, created_device)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           number,
           today,
           input.channel,
+          eshop?.id ?? null,
+          input.eshop?.orderNo ?? null,
           input.customerId,
           input.heightCm,
           input.weightKg,
@@ -285,6 +323,9 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
           deliveryFee,
           totals.total,
           input.channel === 'delivery' ? settlement.due : 0,
+          order?.commission ?? 0,
+          order?.orderFee ?? 0,
+          order?.due ?? 0,
           input.note,
           ...made(clock, actor),
         ).lastInsertRowid,
@@ -294,16 +335,17 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
     // Lines: the goods leave the Store, each with its cost at this moment (FR-S6).
     const insertLine = db.prepare(
       `INSERT INTO sale_lines (sale_id, variant_id, title, sku, size_name, colour_name, quantity, list_price, unit_price, line_discount, sale_discount, net,
-         cost, consignor_id, payout, damage_report_id, oversold, for_name, for_height_cm, for_weight_kg)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         cost, consignor_id, payout, damage_report_id, oversold, for_name, for_height_cm, for_weight_kg, commission, commission_kind, commission_value, commission_source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     input.lines.forEach((line, index) => {
       const info = infos[index]!;
       const priced = totals.lines[index]!;
       const value = issueStock(db, clock, actor, { variantId: line.variantId, locationId: store, quantity: line.quantity, kind: 'sale', doc, allowNegative: shortTotal > 0 });
-      const rule = info.payout_kind && info.payout_value !== null ? { kind: info.payout_kind, value: info.payout_value } : null;
-      const payout = info.owner_supplier_id !== null ? consignorPayout(rule, priced.net, line.quantity) : 0;
-      insertLine.run(
+      const found = terms[index];
+      const payout = found ? consignorPayout(found.rule, priced.net, line.quantity) : 0;
+      const commission = commissionRules?.[index] ?? null;
+      const lineId = Number(insertLine.run(
         id,
         line.variantId,
         info.title,
@@ -324,8 +366,15 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
         line.forName,
         line.forHeightCm,
         line.forWeightKg,
-      );
+        order?.lineCommissions[index] ?? 0,
+        commission?.rule.kind ?? null,
+        commission?.rule.value ?? null,
+        commission?.source ?? null,
+      ).lastInsertRowid);
+      // What we owe the consignor, from now (FR-N2).
+      if (found) consignorEntry(db, clock, actor, { consignorId: found.consignorId, kind: 'sale', amount: payout, saleLineId: lineId, date: today });
     });
+    if (eshop && order) eshopEntry(db, clock, actor, { eshopId: eshop.id, kind: 'order', amount: order.due, saleId: id, date: today });
 
     // Money in, and change out.
     if (exchange && creditUsed > 0) {
@@ -365,7 +414,17 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
       db.prepare(
         `INSERT INTO deliveries (sale_id, address, phone, courier_id, fee, courier_cost, cod_amount, status, note, created_at, created_by, created_device)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)`,
-      ).run(id, input.delivery.address, input.delivery.phone, input.delivery.courierId, input.delivery.fee, input.delivery.courierCost, settlement.due, input.delivery.note, ...made(clock, actor));
+      ).run(
+        id,
+        input.delivery.address,
+        input.delivery.phone,
+        input.delivery.courierId,
+        input.delivery.fee,
+        input.delivery.courierCost,
+        input.channel === 'delivery' ? settlement.due : 0,
+        input.delivery.note,
+        ...made(clock, actor),
+      );
     }
 
     // A known customer's height and weight are kept up to date, with the old ones in the history (FR-K2).
@@ -405,6 +464,7 @@ export function voidSale(db: Db, clock: Clock, seller: Seller, id: number, reaso
     }
     reverseMovements(db, clock, seller.actor, 'sale', id, 'sale_void', today);
     reversePayments(db, clock, seller.actor, id, 'void', today);
+    cancelOwed(db, clock, seller.actor, id, 'void', today);
     db.prepare("UPDATE deliveries SET status = 'cancelled' WHERE sale_id = ?").run(id);
     db.prepare("UPDATE sales SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?").run(isoUtc(clock.now()), seller.userId, reason, id);
     return sale.number;
@@ -416,17 +476,45 @@ export function failSale(db: Db, clock: Clock, actor: Actor, saleId: number): vo
   const today = localDate(clock.now());
   reverseMovements(db, clock, actor, 'sale', saleId, 'delivery_failed', today);
   reversePayments(db, clock, actor, saleId, 'failed', today);
+  cancelOwed(db, clock, actor, saleId, 'failed', today);
   db.prepare("UPDATE sales SET status = 'failed' WHERE id = ?").run(saleId);
+}
+
+/**
+ * A sale undone by a void or a failed delivery no longer owes its consignors anything (FR-N4), and the e-shop no longer
+ * owes for the order. On a failed delivery the e-shop keeps its fee per order and its share of the commission (FR-E5).
+ */
+function cancelOwed(db: Db, clock: Clock, actor: Actor, saleId: number, kind: 'void' | 'failed', today: string): void {
+  const lines = db.prepare('SELECT id, consignor_id, payout, commission FROM sale_lines WHERE sale_id = ?').all(saleId) as Array<{
+    id: number;
+    consignor_id: number | null;
+    payout: number;
+    commission: number;
+  }>;
+  for (const line of lines) {
+    if (line.consignor_id !== null) consignorEntry(db, clock, actor, { consignorId: line.consignor_id, kind, amount: -line.payout, saleLineId: line.id, date: today });
+  }
+  const sale = db.prepare('SELECT eshop_id, eshop_due, eshop_order_fee FROM sales WHERE id = ?').get(saleId) as { eshop_id: number | null; eshop_due: number; eshop_order_fee: number };
+  if (sale.eshop_id === null) return;
+  if (kind === 'void') {
+    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: -sale.eshop_due, saleId, date: today });
+  } else {
+    const terms = eshopTerms(eshopRow(db, sale.eshop_id)!);
+    const lineCommission = lines.reduce((sum, line) => sum + line.commission, 0);
+    const failed = eshopFailed({ due: sale.eshop_due, orderFee: sale.eshop_order_fee, lineCommission }, terms.returnKeepBasisPoints);
+    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: failed.change, fee: failed.kept, saleId, date: today });
+  }
 }
 
 // ---- Reading ----
 
 const SUMMARY_SELECT = `
-  SELECT s.*, c.name AS customer_name, c.phone AS customer_phone, u.username,
+  SELECT s.*, c.name AS customer_name, c.phone AS customer_phone, u.username, e.name AS eshop_name,
     (SELECT sum(quantity) FROM sale_lines WHERE sale_id = s.id) AS items,
     d.status AS delivery_status,
     EXISTS (SELECT 1 FROM customer_returns r WHERE r.sale_id = s.id) AS returned
-  FROM sales s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = s.created_by LEFT JOIN deliveries d ON d.sale_id = s.id`;
+  FROM sales s LEFT JOIN customers c ON c.id = s.customer_id LEFT JOIN users u ON u.id = s.created_by LEFT JOIN deliveries d ON d.sale_id = s.id
+    LEFT JOIN eshops e ON e.id = s.eshop_id`;
 
 interface SaleRow {
   id: number;
@@ -454,6 +542,11 @@ interface SaleRow {
   voided_at: string | null;
   void_reason: string | null;
   created_by: number | null;
+  eshop_name: string | null;
+  eshop_order_no: string | null;
+  eshop_commission: number;
+  eshop_order_fee: number;
+  eshop_due: number;
 }
 
 function toSummary(row: SaleRow): SaleSummary {
@@ -472,6 +565,8 @@ function toSummary(row: SaleRow): SaleSummary {
     deliveryStatus: row.delivery_status,
     createdBy: row.username,
     returned: row.returned === 1,
+    eshopName: row.eshop_name,
+    eshopOrderNo: row.eshop_order_no,
   };
 }
 
@@ -569,6 +664,10 @@ export function getSale(db: Db, clock: Clock, id: number, admin: boolean): SaleD
     consignor_name: string | null;
     returned: number;
     refunded: number;
+    commission: number;
+    commission_kind: 'percent' | 'fixed' | null;
+    commission_value: number | null;
+    commission_source: 'product' | 'category' | 'eshop' | null;
   }>;
   const payments = db
     .prepare(
@@ -612,12 +711,24 @@ export function getSale(db: Db, clock: Clock, id: number, admin: boolean): SaleD
       consignorName: line.consignor_name,
       returned: line.returned,
       refundLeft: line.net - line.refunded,
-      ...(admin ? { cost: line.cost, payout: line.payout, oversold: line.oversold === 1 } : {}),
+      ...(admin
+        ? {
+            cost: line.cost,
+            payout: line.payout,
+            oversold: line.oversold === 1,
+            commission: line.commission,
+            commissionRule:
+              line.commission_kind && line.commission_value !== null && line.commission_source
+                ? { kind: line.commission_kind, value: line.commission_value, source: line.commission_source }
+                : null,
+          }
+        : {}),
     })),
     payments: payments.map((p) => ({ id: p.id, kind: p.kind, methodName: p.method_name, currencyCode: p.currency_code, amount: p.amount, rate: p.rate, homeAmount: p.home_amount })),
     delivery: deliveryOfSale(db, id),
     returns: returns.map((r) => ({ id: r.id, number: r.number, date: r.return_date, credit: r.credit })),
     voidBlock: voidBlock(db, { id, status: row.status, sale_date: row.sale_date }, localDate(clock.now())),
+    ...(admin && row.channel === 'eshop' ? { eshopCommission: row.eshop_commission, eshopOrderFee: row.eshop_order_fee, eshopDue: row.eshop_due } : {}),
   };
 }
 

@@ -14,8 +14,14 @@ Building started on 2026-11-27.
 - Phase 4 was done on 2026-11-28, with the *(Should)* receipts, approvals, day close and barcode labels. Not built:
   the *(Could)* holding of a sale and store credit. The browser test works through the whole day at the counter
   that "Done when" asks for.
-- 157 unit and API tests and 5 browser tests pass.
-- Next: the clerk trial of the sale screen (it needs the store), then Phase 5.
+- Phase 5 was done on 2026-11-28, with the *(Should)* category commissions, fee per order, agreement end dates and
+  ageing. The tests reproduce the worked examples "Done when" asks for: the percent rule with a discount, the fixed
+  rule, a return after a payout, and an e-shop's commission and settlement. Excel export of the statements comes
+  with the other exports in Phase 6.
+- 177 unit and API tests and 6 browser tests pass.
+- Still to do: the clerk trial of the sale screen (it needs the store), and checking the worked examples by hand with
+  the client.
+- Next: Phase 6.
 
 ## 1. Approach
 

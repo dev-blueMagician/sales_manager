@@ -1,4 +1,5 @@
 /** Shapes of the stock and buying API responses (Phase 3). Fields marked "Admin only" are left out for Users. */
+import type { PayoutRule } from './catalogue';
 import type { SupplierReturnReason } from './stock';
 
 /** A variant found by code, title, SKU or barcode, for picking it on a form or scanning it. */
@@ -16,10 +17,18 @@ export interface VariantHit {
   /** On hand in the Store location. */
   onHand: number;
   consigned: boolean;
+  /** For a consignor's item: whose it is, and the lowest price agreed with them (FR-N2). */
+  consignorId: number | null;
+  consignorName: string | null;
+  minPrice: number | null;
+  /** Stock at or below this is low (FR-G10); an e-shop order warns of it (FR-E3). */
+  reorderLevel: number | null;
   active: boolean;
   thumbUrl: string | null;
   /** Admin only: the average cost of one item now, in the home currency. */
   unitCost?: number;
+  /** Admin only: what the consignor gets for a consigned item (FR-S2). */
+  payoutRule?: PayoutRule | null;
 }
 
 export interface Location {
@@ -263,8 +272,13 @@ export interface DamageReport {
   decisionNote: string | null;
   salePrice: number | null;
   supplierReturnId: number | null;
+  /** For a consignor's goods: whose they are; they are given back or paid for, not written off (FR-N6). */
+  consignorId: number | null;
+  consignorName: string | null;
   /** Admin only: its value at cost. */
   value?: number;
+  /** Admin only, for a consignor's goods under a fixed payout: what paying for them costs. */
+  fixedPayout?: number | null;
 }
 
 export interface StockCountSummary {

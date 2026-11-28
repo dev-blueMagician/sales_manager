@@ -83,7 +83,7 @@ export function sellingRoutes(deps: AppDeps): Router {
       });
       return created;
     })();
-    changed('sales', 'stock', 'products', 'money-accounts', 'deliveries', 'customers');
+    changed('sales', 'stock', 'products', 'money-accounts', 'deliveries', 'customers', 'consignment', 'eshop-accounts');
     res.status(201).json({ id });
   });
 
@@ -94,7 +94,7 @@ export function sellingRoutes(deps: AppDeps): Router {
       const number = voidSale(db, clock, seller(req), id, reason, approvalId);
       writeAudit(db, clock, actorOf(req), 'sale.voided', { entity: 'sale', entityId: id, details: { number, reason, approvalId } });
     })();
-    changed('sales', 'stock', 'products', 'money-accounts', 'deliveries');
+    changed('sales', 'stock', 'products', 'money-accounts', 'deliveries', 'consignment', 'eshop-accounts');
     res.json({ ok: true });
   });
 
@@ -111,7 +111,7 @@ export function sellingRoutes(deps: AppDeps): Router {
       const moved = updateDelivery(db, clock, actorOf(req), id, input);
       writeAudit(db, clock, actorOf(req), 'delivery.changed', { entity: 'delivery', entityId: id, details: { ...moved, courierId: input.courierId, reason: input.reason } });
     })();
-    changed('deliveries', 'sales', 'stock', 'products', 'money-accounts');
+    changed('deliveries', 'sales', 'stock', 'products', 'money-accounts', 'consignment', 'eshop-accounts');
     res.json({ ok: true });
   });
 
@@ -148,7 +148,7 @@ export function sellingRoutes(deps: AppDeps): Router {
       writeAudit(db, clock, actorOf(req), 'return.created', { entity: 'return', entityId: created.id, details: { number: record.number, sale: record.saleNumber, credit: record.credit, refunded: record.refunded } });
       return created.id;
     })();
-    changed('returns', 'sales', 'stock', 'products', 'money-accounts', 'damage');
+    changed('returns', 'sales', 'stock', 'products', 'money-accounts', 'damage', 'consignment', 'eshop-accounts');
     res.status(201).json({ id });
   });
 
@@ -164,7 +164,7 @@ export function sellingRoutes(deps: AppDeps): Router {
       });
       return created;
     })();
-    changed('returns', 'sales', 'stock', 'products', 'money-accounts', 'damage', 'customers');
+    changed('returns', 'sales', 'stock', 'products', 'money-accounts', 'damage', 'customers', 'consignment', 'eshop-accounts');
     res.status(201).json(ids);
   });
 

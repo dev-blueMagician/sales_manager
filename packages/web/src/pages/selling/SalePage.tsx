@@ -31,6 +31,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  consignmentPriceProblem,
+  consignorPayout,
   formatMoney,
   formatRate,
   fromHome,
@@ -54,7 +56,7 @@ import { MoneyInput } from '../../components/DecimalInput';
 import { PrintArea, printNow } from '../../components/Printing';
 import { CustomerPicker, DiscountInput, Receipt } from '../../components/SaleParts';
 import { VariantPicker } from '../../components/VariantPicker';
-import { useCouriers, useCurrencies, useHome, useIsAdmin, usePaymentMethods, variantLabel } from '../../data';
+import { useCouriers, useCurrencies, useEshops, useHome, useIsAdmin, usePaymentMethods, variantLabel } from '../../data';
 import { useAction } from '../../notify';
 
 interface Line {
@@ -107,6 +109,7 @@ export function SalePage() {
   const currencies = useCurrencies();
   const methods = usePaymentMethods();
   const couriers = useCouriers();
+  const eshops = useEshops();
   const settings = useQuery({ queryKey: ['settings', 'sales'], queryFn: () => api.get<SalesSettings>('/settings/sales') });
   const forSale = useQuery({ queryKey: ['damage', 'for_sale'], queryFn: () => api.get<DamageReport[]>('/damage-reports?status=for_sale') });
   const approvals = useApprovals();
@@ -119,7 +122,9 @@ export function SalePage() {
   const [customer, setCustomer] = useState<CustomerSummary | null>(exchange?.customer ?? null);
   const [heightCm, setHeightCm] = useState<number | null>(exchange?.customer?.heightCm ?? null);
   const [weightKg, setWeightKg] = useState<number | null>(exchange?.customer?.weightKg ?? null);
-  const [channel, setChannel] = useState<'store' | 'delivery'>('store');
+  const [channel, setChannel] = useState<'store' | 'delivery' | 'eshop'>('store');
+  const [eshopId, setEshopId] = useState<number | null>(null);
+  const [orderNo, setOrderNo] = useState('');
   const [delivery, setDelivery] = useState<Delivery>(NO_DELIVERY);
   const [payments, setPayments] = useState<PaymentLine[]>([]);
   const [changeCurrency, setChangeCurrency] = useState<string | null>(null);
@@ -141,7 +146,7 @@ export function SalePage() {
           return { listPrice: price, unitPrice: price, quantity: line.quantity, discount: line.discount };
         }),
         saleDiscount,
-        channel === 'delivery' ? (delivery.fee ?? 0) : 0,
+        channel === 'store' ? 0 : (delivery.fee ?? 0),
       ),
     [lines, saleDiscount, channel, delivery.fee],
   );
@@ -162,6 +167,14 @@ export function SalePage() {
   const limit = settings.data?.discountLimitBasisPoints ?? 1_000;
   const overLimit = !isAdmin && totals.lines.some((line) => line.discountBp > limit);
   const short = lines.filter((line) => line.quantity > line.hit.onHand);
+  // A consignor's goods below their minimum price, or for less than a fixed payout, need the Admin (FR-N2).
+  const priceProblem = (line: Line) => {
+    const priced = totals.lines[lines.indexOf(line)];
+    return line.hit.consigned && priced ? consignmentPriceProblem({ rule: line.hit.payoutRule ?? null, minPrice: line.hit.minPrice }, priced.net, line.quantity) : null;
+  };
+  const consignmentProblem = lines.some((line) => priceProblem(line) !== null);
+  const activeEshops = (eshops.data ?? []).filter((item) => item.active);
+  const eshopName = activeEshops.find((item) => item.id === eshopId)?.name ?? '';
 
   // ---- Editing ----
   const add = useCallback((hit: VariantHit) => {
@@ -194,6 +207,8 @@ export function SalePage() {
     setSaleDiscount(null);
     pickCustomer(null);
     setChannel('store');
+    setEshopId(null);
+    setOrderNo('');
     setDelivery(NO_DELIVERY);
     setPayments([]);
     setChangeCurrency(null);
@@ -206,7 +221,8 @@ export function SalePage() {
   if (lines.length === 0) problems.push(t('sale.needItems'));
   if (heightCm === null || weightKg === null) problems.push(t('sale.needMeasurements'));
   if (channel === 'store' && settlement.due > 0) problems.push(t('sale.notPaid'));
-  if (channel === 'delivery' && (!delivery.address.trim() || !delivery.phone.trim())) problems.push(t('sale.needAddress'));
+  if (channel === 'eshop' && (eshopId === null || !orderNo.trim())) problems.push(t('sale.needEshop'));
+  if (channel !== 'store' && (!delivery.address.trim() || !delivery.phone.trim())) problems.push(t('sale.needAddress'));
   if (settlement.nonCashOver) problems.push(t('sale.cardOver'));
   if (payments.some((payment) => payment.amount !== null && Number.isNaN(payment.amount))) problems.push(t('common.amountInvalid'));
 
@@ -217,8 +233,9 @@ export function SalePage() {
         heightCm,
         weightKg,
         channel,
+        eshop: channel === 'eshop' ? { eshopId, orderNo: orderNo.trim() } : null,
         delivery:
-          channel === 'delivery'
+          channel !== 'store'
             ? { address: delivery.address, phone: delivery.phone, courierId: delivery.courierId, fee: delivery.fee ?? 0, courierCost: delivery.courierCost ?? 0, note: delivery.note || null }
             : null,
         lines: lines.map((line) => ({
@@ -231,7 +248,7 @@ export function SalePage() {
           forWeightKg: line.forWeightKg,
         })),
         saleDiscount,
-        payments: readyPayments.map((payment) => ({ methodId: payment.methodId, currencyCode: payment.currencyCode, amount: payment.amount })),
+        payments: channel === 'eshop' ? [] : readyPayments.map((payment) => ({ methodId: payment.methodId, currencyCode: payment.currencyCode, amount: payment.amount })),
         changeCurrency,
         note: note || null,
       };
@@ -301,8 +318,18 @@ export function SalePage() {
                             <div>{variantLabel(line.hit)}</div>
                             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                               {line.hit.sku}
-                              {line.hit.consigned && <Tag color="purple" style={{ marginLeft: 6 }}>{t('picker.consignedTag')}</Tag>}
+                              {line.hit.consigned && <Tag color="purple" style={{ marginLeft: 6 }}>{line.hit.consignorName ?? t('picker.consignedTag')}</Tag>}
                               {line.quantity > line.hit.onHand && <Tag color="red" style={{ marginLeft: 6 }}>{t('sale.onlyOnHand', { count: line.hit.onHand })}</Tag>}
+                              {channel === 'eshop' && line.quantity <= line.hit.onHand && line.hit.onHand - line.quantity <= (line.hit.reorderLevel ?? 0) && (
+                                <Tag color="gold" style={{ marginLeft: 6 }}>
+                                  {line.hit.onHand - line.quantity === 0 ? t('sale.lastOne', { name: eshopName || t('sale.eshop') }) : t('sale.lowStock', { count: line.hit.onHand - line.quantity })}
+                                </Tag>
+                              )}
+                              {priceProblem(line) === 'below_minimum' && <Tag color="orange" style={{ marginLeft: 6 }}>{t('sale.belowMinimum', { price: money(line.hit.minPrice ?? 0) })}</Tag>}
+                              {priceProblem(line) === 'loss' && <Tag color="orange" style={{ marginLeft: 6 }}>{t('sale.belowPayout')}</Tag>}
+                              {isAdmin && line.hit.consigned && line.hit.payoutRule && totals.lines[lines.indexOf(line)] && (
+                                <span style={{ marginLeft: 6 }}>{t('sale.consignorGets', { amount: money(consignorPayout(line.hit.payoutRule, totals.lines[lines.indexOf(line)]!.net, line.quantity)) })}</span>
+                              )}
                             </Typography.Text>
                             <Space size={4} wrap style={{ display: 'flex' }}>
                               {report && (
@@ -359,6 +386,7 @@ export function SalePage() {
                 <Typography.Text>{t('sale.saleDiscount')}</Typography.Text>
                 <DiscountInput value={saleDiscount} onChange={setSaleDiscount} style={{ width: 110 }} label={t('sale.saleDiscount')} />
                 {overLimit && <Tag color="orange">{t('sale.overLimit', { limit: (limit / 100).toFixed(0) })}</Tag>}
+                {!isAdmin && !overLimit && consignmentProblem && <Tag color="orange">{t('sale.adminAsked')}</Tag>}
                 {short.length > 0 && <Tag color="red">{t('sale.notEnough')}</Tag>}
               </Space>
             </Card>
@@ -406,9 +434,23 @@ export function SalePage() {
                 options={[
                   { value: 'store', label: t('sale.inStore') },
                   { value: 'delivery', label: t('sale.forDelivery') },
+                  ...(activeEshops.length > 0 && !exchange ? [{ value: 'eshop', label: t('sale.eshop') }] : []),
                 ]}
               />
-              {channel === 'delivery' && (
+              {channel === 'eshop' && (
+                <Space style={{ width: '100%', marginTop: 12 }} wrap>
+                  <Select
+                    placeholder={t('sale.eshop')}
+                    aria-label={t('sale.eshop')}
+                    style={{ width: 180 }}
+                    value={eshopId ?? undefined}
+                    onChange={(value: number) => setEshopId(value)}
+                    options={activeEshops.map((item) => ({ value: item.id, label: item.name }))}
+                  />
+                  <Input placeholder={t('sale.orderNo')} aria-label={t('sale.orderNo')} value={orderNo} maxLength={40} onChange={(event) => setOrderNo(event.target.value)} style={{ width: 170 }} />
+                </Space>
+              )}
+              {channel !== 'store' && (
                 <Space direction="vertical" style={{ width: '100%', marginTop: 12 }}>
                   <Input.TextArea placeholder={t('sale.address')} aria-label={t('sale.address')} value={delivery.address} autoSize={{ minRows: 2, maxRows: 3 }} onChange={(event) => setDelivery((d) => ({ ...d, address: event.target.value }))} />
                   <Input placeholder={t('sale.deliveryPhone')} aria-label={t('sale.deliveryPhone')} value={delivery.phone} onChange={(event) => setDelivery((d) => ({ ...d, phone: event.target.value }))} />
@@ -454,11 +496,12 @@ export function SalePage() {
                     <span>−{money(credit)}</span>
                   </>
                 )}
-                <strong className="sale-total-label">{t('sale.toPay')}</strong>
+                <strong className="sale-total-label">{channel === 'eshop' ? t('sale.orderTotal') : t('sale.toPay')}</strong>
                 <strong className="sale-total-value">{money(toPay)}</strong>
               </div>
               <Divider style={{ margin: '12px 0' }} />
-              {payments.map((payment) => {
+              {channel === 'eshop' && <Alert type="info" showIcon message={t('sale.paidToEshop', { name: eshopName || t('sale.eshop') })} />}
+              {channel !== 'eshop' && payments.map((payment) => {
                 const method = methods.data?.find((item) => item.id === payment.methodId);
                 return (
                   <Space key={payment.key} style={{ width: '100%', marginBottom: 8 }} wrap>
@@ -485,59 +528,63 @@ export function SalePage() {
                   </Space>
                 );
               })}
-              <Space wrap style={{ marginBottom: 8 }}>
-                {cashMethod && (
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => payRest(cashMethod.id, home.code)} disabled={settlement.due <= 0}>
-                    {t('sale.restCash')}
-                  </Button>
-                )}
-                {cashCurrencies
-                  .filter((code) => code !== home.code)
-                  .map((code) => (
-                    <Button key={code} size="small" onClick={() => cashMethod && payRest(cashMethod.id, code)} disabled={settlement.due <= 0 || !rateOf(code)}>
-                      {t('sale.restIn', { code })}
-                    </Button>
-                  ))}
-                {(methods.data ?? [])
-                  .filter((method) => method.type !== 'cash')
-                  .slice(0, 3)
-                  .map((method) => (
-                    <Button key={method.id} size="small" onClick={() => payRest(method.id, method.currencyCode!)} disabled={settlement.due <= 0}>
-                      {method.name}
-                    </Button>
-                  ))}
-              </Space>
-              <div className="sale-totals">
-                <span>{t('sale.paid')}</span>
-                <span>{money(settlement.paid)}</span>
-                {settlement.due > 0 && (
-                  <>
-                    <strong>{channel === 'delivery' ? t('sale.cod') : t('sale.due')}</strong>
-                    <strong className="sale-due">{money(settlement.due)}</strong>
-                  </>
-                )}
-                {settlement.change > 0 && (
-                  <>
-                    <strong>{t('sale.change')}</strong>
-                    <strong className="sale-change">
-                      {changeCurrency && changeCurrency !== home.code && rateOf(changeCurrency)
-                        ? inCurrency(fromHome(settlement.change, home.decimals, rateOf(changeCurrency)!, currencyOf(changeCurrency)?.decimals ?? 2), changeCurrency)
-                        : money(settlement.change)}
-                    </strong>
-                  </>
-                )}
-                {creditLeft > 0 && (
-                  <>
-                    <strong>{t('sale.refundRest')}</strong>
-                    <strong>{money(creditLeft)}</strong>
-                  </>
-                )}
-              </div>
-              {settlement.change > 0 && cashCurrencies.length > 1 && (
-                <Space style={{ marginTop: 8 }}>
-                  <Typography.Text>{t('sale.changeIn')}</Typography.Text>
-                  <Select size="small" style={{ width: 90 }} value={changeCurrency ?? home.code} onChange={setChangeCurrency} options={cashCurrencies.map((code) => ({ value: code, label: code }))} />
-                </Space>
+              {channel !== 'eshop' && (
+                <>
+                  <Space wrap style={{ marginBottom: 8 }}>
+                    {cashMethod && (
+                      <Button size="small" icon={<PlusOutlined />} onClick={() => payRest(cashMethod.id, home.code)} disabled={settlement.due <= 0}>
+                        {t('sale.restCash')}
+                      </Button>
+                    )}
+                    {cashCurrencies
+                      .filter((code) => code !== home.code)
+                      .map((code) => (
+                        <Button key={code} size="small" onClick={() => cashMethod && payRest(cashMethod.id, code)} disabled={settlement.due <= 0 || !rateOf(code)}>
+                          {t('sale.restIn', { code })}
+                        </Button>
+                      ))}
+                    {(methods.data ?? [])
+                      .filter((method) => method.type !== 'cash')
+                      .slice(0, 3)
+                      .map((method) => (
+                        <Button key={method.id} size="small" onClick={() => payRest(method.id, method.currencyCode!)} disabled={settlement.due <= 0}>
+                          {method.name}
+                        </Button>
+                      ))}
+                  </Space>
+                  <div className="sale-totals">
+                    <span>{t('sale.paid')}</span>
+                    <span>{money(settlement.paid)}</span>
+                    {settlement.due > 0 && (
+                      <>
+                        <strong>{channel === 'delivery' ? t('sale.cod') : t('sale.due')}</strong>
+                        <strong className="sale-due">{money(settlement.due)}</strong>
+                      </>
+                    )}
+                    {settlement.change > 0 && (
+                      <>
+                        <strong>{t('sale.change')}</strong>
+                        <strong className="sale-change">
+                          {changeCurrency && changeCurrency !== home.code && rateOf(changeCurrency)
+                            ? inCurrency(fromHome(settlement.change, home.decimals, rateOf(changeCurrency)!, currencyOf(changeCurrency)?.decimals ?? 2), changeCurrency)
+                            : money(settlement.change)}
+                        </strong>
+                      </>
+                    )}
+                    {creditLeft > 0 && (
+                      <>
+                        <strong>{t('sale.refundRest')}</strong>
+                        <strong>{money(creditLeft)}</strong>
+                      </>
+                    )}
+                  </div>
+                  {settlement.change > 0 && cashCurrencies.length > 1 && (
+                    <Space style={{ marginTop: 8 }}>
+                      <Typography.Text>{t('sale.changeIn')}</Typography.Text>
+                      <Select size="small" style={{ width: 90 }} value={changeCurrency ?? home.code} onChange={setChangeCurrency} options={cashCurrencies.map((code) => ({ value: code, label: code }))} />
+                    </Space>
+                  )}
+                </>
               )}
               <Input placeholder={t('sale.note')} value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} style={{ marginTop: 12 }} />
               {problems.length > 0 && lines.length > 0 && <Alert type="info" style={{ marginTop: 12 }} message={problems.join(' ')} />}

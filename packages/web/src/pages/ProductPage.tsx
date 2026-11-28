@@ -31,6 +31,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
+import { isPayoutRule, PayoutRuleInput, type PayoutValue } from '../components/PayoutRuleInput';
 import {
   AUDIENCES,
   formatPercent,
@@ -370,7 +371,18 @@ function NewProduct() {
 }
 
 /** Makes a product without leaving another form, such as a purchase (FR-P2). */
-export function NewProductDialog({ defaultSupplierId, onCreated, onClose }: { defaultSupplierId?: number; onCreated: (product: ProductDetail) => void; onClose: () => void }) {
+export function NewProductDialog({
+  defaultSupplierId,
+  ownerId,
+  onCreated,
+  onClose,
+}: {
+  defaultSupplierId?: number;
+  /** A consignor's product, as on a consignment receipt. */
+  ownerId?: number;
+  onCreated: (product: ProductDetail) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [form] = Form.useForm<ProductValues>();
   const { busy, run } = useAction();
@@ -384,7 +396,7 @@ export function NewProductDialog({ defaultSupplierId, onCreated, onClose }: { de
     );
   return (
     <Modal open width={1000} title={t('products.addTitle')} onCancel={onClose} onOk={() => form.submit()} okText={t('products.create')} confirmLoading={busy}>
-      <Form<ProductValues> name="newProductDialog" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={{ ...NEW_PRODUCT, defaultSupplierId: defaultSupplierId ?? null }}>
+      <Form<ProductValues> name="newProductDialog" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={{ ...NEW_PRODUCT, defaultSupplierId: defaultSupplierId ?? null, ...(ownerId ? { owner: ownerId } : {}) }}>
         <NewProductFields />
       </Form>
     </Modal>
@@ -467,6 +479,7 @@ function AdminProduct({ product }: { product: ProductDetail }) {
       </Form>
       <VariantsCard product={product} />
       <PhotosCard product={product} />
+      {product.ownerSupplierId !== null && <ConsignmentTermsCard product={product} />}
       <CommissionsCard product={product} />
       <MovementsCard product={product} />
       <PriceHistoryCard product={product} />
@@ -666,6 +679,50 @@ function PhotosCard({ product }: { product: ProductDetail }) {
           </Space>
         </Image.PreviewGroup>
       )}
+    </Card>
+  );
+}
+
+/** What the consignor gets for a consigned product, and its lowest price, as last agreed (FR-N1, FR-N8). */
+function ConsignmentTermsCard({ product }: { product: ProductDetail }) {
+  const { t } = useTranslation();
+  const { busy, run } = useAction();
+  const [form] = Form.useForm<{ rule: PayoutValue; minPrice: number | null }>();
+  const terms = product.consignment;
+  const save = (values: { rule: PayoutValue; minPrice: number | null }) =>
+    run(() => api.put(`/products/${product.id}/consignment-terms`, { rule: values.rule, minPrice: values.minPrice }), { form, success: t('common.saved'), invalidate: [['products'], ['consignment']] });
+  return (
+    <Card
+      title={t('consignment.termsTitle', { name: product.ownerName })}
+      extra={
+        <Button type="primary" loading={busy} onClick={() => form.submit()}>
+          {t('common.save')}
+        </Button>
+      }
+    >
+      <Typography.Paragraph type="secondary">{t('consignment.termsHelp')}</Typography.Paragraph>
+      <Form
+        key={product.id}
+        name="consignmentTerms"
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        onFinish={save}
+        initialValues={{ rule: terms?.rule ?? { kind: 'consignor_percent', value: null }, minPrice: terms?.minPrice ?? null }}
+      >
+        <Space align="start" wrap>
+          <Form.Item
+            name="rule"
+            label={t('consignment.rule')}
+            rules={[{ validator: async (_rule, value: PayoutValue | undefined) => (isPayoutRule(value) ? undefined : Promise.reject(new Error(t('common.required')))) }]}
+          >
+            <PayoutRuleInput />
+          </Form.Item>
+          <Form.Item name="minPrice" label={t('consignment.minPrice')} rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { optional: true, min: 0 })]}>
+            <MoneyInput style={{ width: 160 }} placeholder={t('consignment.noMinimum')} />
+          </Form.Item>
+        </Space>
+      </Form>
     </Card>
   );
 }

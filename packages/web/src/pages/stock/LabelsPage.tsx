@@ -7,7 +7,7 @@ import { Button, Card, InputNumber, Segmented, Space, Switch, Table, Typography 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { formatMoney, type PurchaseDetail, type VariantHit } from '@sm/shared';
+import { formatMoney, type ConsignmentReceiptDetail, type PurchaseDetail, type VariantHit } from '@sm/shared';
 import { api } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
 import { Barcode, PrintArea, printNow } from '../../components/Printing';
@@ -32,14 +32,17 @@ export function LabelsPage() {
   const [layout, setLayout] = useState<'labels' | 'a4'>('labels');
   const [showPrice, setShowPrice] = useState(true);
 
-  // Labels for the goods of a purchase, one for each item received (FR-P2).
+  // Labels for the goods of a purchase or a consignment receipt, one for each item received (FR-P2, FR-N1).
   useEffect(() => {
     const purchaseId = params.get('purchase');
-    if (!purchaseId) return;
+    const receiptId = params.get('receipt');
+    if (!purchaseId && !receiptId) return;
     void (async () => {
-      const purchase = await api.get<PurchaseDetail>(`/purchases/${purchaseId}`);
+      const received = purchaseId
+        ? (await api.get<PurchaseDetail>(`/purchases/${purchaseId}`)).lines
+        : (await api.get<ConsignmentReceiptDetail>(`/consignment-receipts/${receiptId}`)).lines;
       const rows: LabelLine[] = [];
-      for (const line of purchase.lines) {
+      for (const line of received) {
         const [hit] = await api.get<VariantHit[]>(`/variants/search?q=${encodeURIComponent(line.sku)}&limit=1`);
         if (hit) rows.push(toLine(hit, line.quantity));
       }

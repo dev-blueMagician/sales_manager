@@ -15,6 +15,7 @@ import { isoUtc, localDate, type Clock } from '../clock';
 import type { Db } from '../db/database';
 import { conflict, invalid, notFound } from '../errors';
 import type { Actor } from './audit';
+import { consignmentTerms, consignorEntry, createConsignorReturn } from './consignment';
 import { imageUrl, type ImageStore } from './images';
 import { made, nextNumber } from './records';
 import { getLocation, issueStock, locationId, onHand, receiveAtCurrentCost, receiveStock, transferStock, unitCostNow } from './stock';
@@ -64,28 +65,50 @@ export function setDamagePhoto(db: Db, images: ImageStore, id: number, upload: {
 /** The Admin's decision on damaged items: write off, repaired, or back on sale at a lower price (FR-G8). */
 export function decideDamage(db: Db, clock: Clock, actor: Actor, id: number, input: z.infer<typeof damageDecisionSchema>): DamageStatus {
   return db.transaction(() => {
-    const report = db.prepare('SELECT variant_id, quantity, status FROM damage_reports WHERE id = ?').get(id) as
-      | { variant_id: number; quantity: number; status: DamageStatus }
+    const report = db.prepare('SELECT d.number, d.variant_id, d.quantity, d.status, v.product_id FROM damage_reports d JOIN variants v ON v.id = d.variant_id WHERE d.id = ?').get(id) as
+      | { number: string; variant_id: number; quantity: number; status: DamageStatus; product_id: number }
       | undefined;
     if (!report) throw notFound('That damage report');
     if (report.status !== 'open') throw conflict('This has already been decided.');
-    const doc = { type: 'damage', id, date: localDate(clock.now()) };
+    const today = localDate(clock.now());
+    const doc = { type: 'damage', id, date: today };
     const damaged = locationId(db, 'damaged');
     const store = locationId(db, 'store');
+    const terms = consignmentTerms(db, report.product_id);
+    if (terms && input.decision === 'write_off') throw conflict("A consignor's goods aren't written off: give them back, or pay the consignor for them.");
+    if (!terms && (input.decision === 'return_consignor' || input.decision === 'pay_consignor')) throw conflict("These are our own goods, not a consignor's.");
     let status: DamageStatus;
-    if (input.decision === 'write_off') {
+    let consignorReturnId: number | null = null;
+    if (input.decision === 'return_consignor') {
+      // Given back to the consignor as they are (FR-N6).
+      consignorReturnId = createConsignorReturn(db, clock, actor, {
+        consignorId: terms!.consignorId,
+        date: today,
+        note: `Damaged: ${report.number}`,
+        lines: [{ variantId: report.variant_id, locationId: damaged, quantity: report.quantity }],
+      });
+      status = 'returned';
+    } else if (input.decision === 'pay_consignor') {
+      // We pay the consignor for it, the fixed payout or an amount agreed, and it is written off as our loss (FR-N6).
+      const amount = input.amount ?? (terms!.rule?.kind === 'consignor_fixed' ? terms!.rule.value * report.quantity : null);
+      if (amount === null) throw invalid('Some fields are not valid.', { fields: { amount: 'Type the amount agreed with the consignor' } });
+      issueStock(db, clock, actor, { variantId: report.variant_id, locationId: damaged, quantity: report.quantity, kind: 'write_off', doc });
+      consignorEntry(db, clock, actor, { consignorId: terms!.consignorId, kind: 'damage', amount, damageReportId: id, date: today });
+      status = 'written_off';
+    } else if (input.decision === 'write_off') {
       issueStock(db, clock, actor, { variantId: report.variant_id, locationId: damaged, quantity: report.quantity, kind: 'write_off', doc });
       status = 'written_off';
     } else {
       transferStock(db, clock, actor, { variantId: report.variant_id, from: damaged, to: store, quantity: report.quantity, kind: input.decision, doc });
       status = input.decision === 'repaired' ? 'repaired' : 'for_sale';
     }
-    db.prepare('UPDATE damage_reports SET status = ?, decided_at = ?, decided_by = ?, decision_note = ?, sale_price = ? WHERE id = ?').run(
+    db.prepare('UPDATE damage_reports SET status = ?, decided_at = ?, decided_by = ?, decision_note = ?, sale_price = ?, consignor_return_id = ? WHERE id = ?').run(
       status,
       isoUtc(clock.now()),
       actor.userId,
       input.note,
       status === 'for_sale' ? input.salePrice : null,
+      consignorReturnId,
       id,
     );
     return status;
@@ -106,11 +129,12 @@ export function listDamage(db: Db, status: DamageStatus | 'all', admin: boolean,
   const rows = db
     .prepare(
       `SELECT d.*, v.product_id, v.sku, p.title, s.name AS size_name, c.name AS colour_name, r.name AS reason_name,
-         cu.username AS created_by_name, du.username AS decided_by_name,
+         cu.username AS created_by_name, du.username AS decided_by_name, p.owner_supplier_id AS consignor_id, o.name AS consignor_name,
+         CASE WHEN ifnull(p.payout_kind, o.payout_kind) = 'consignor_fixed' THEN d.quantity * CASE WHEN p.payout_kind IS NULL THEN o.payout_value ELSE p.payout_value END END AS fixed_payout,
          (SELECT -sum(m.value) FROM stock_movements m WHERE m.doc_type = 'damage' AND m.doc_id = d.id AND m.kind = 'damaged' AND m.quantity < 0) AS value
        FROM damage_reports d JOIN variants v ON v.id = d.variant_id JOIN products p ON p.id = v.product_id
        LEFT JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id JOIN damage_reasons r ON r.id = d.reason_id
-       LEFT JOIN users cu ON cu.id = d.created_by LEFT JOIN users du ON du.id = d.decided_by
+       LEFT JOIN users cu ON cu.id = d.created_by LEFT JOIN users du ON du.id = d.decided_by LEFT JOIN suppliers o ON o.id = p.owner_supplier_id
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
        ORDER BY d.status = 'open' DESC, d.id DESC LIMIT 500`,
     )
@@ -137,6 +161,9 @@ export function listDamage(db: Db, status: DamageStatus | 'all', admin: boolean,
     sale_price: number | null;
     supplier_return_id: number | null;
     value: number | null;
+    consignor_id: number | null;
+    consignor_name: string | null;
+    fixed_payout: number | null;
   }>;
   return rows.map((row) => ({
     id: row.id,
@@ -160,7 +187,9 @@ export function listDamage(db: Db, status: DamageStatus | 'all', admin: boolean,
     decisionNote: row.decision_note,
     salePrice: row.sale_price,
     supplierReturnId: row.supplier_return_id,
-    ...(admin ? { value: row.value ?? 0 } : {}),
+    consignorId: row.consignor_id,
+    consignorName: row.consignor_name,
+    ...(admin ? { value: row.value ?? 0, fixedPayout: row.fixed_payout } : {}),
   }));
 }
 

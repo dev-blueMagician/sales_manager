@@ -130,12 +130,12 @@ export function ReturnsPage() {
           api.post('/returns', {
             ...returnBody(),
             approvalId: ids.at(-1) ?? null,
-            refunds: refunds.filter((r) => r.amount).map((r) => ({ methodId: r.methodId, currencyCode: r.currencyCode, amount: r.amount })),
+            refunds: eshopName ? [] : refunds.filter((r) => r.amount).map((r) => ({ methodId: r.methodId, currencyCode: r.currencyCode, amount: r.amount })),
           }),
         );
         if (done) reset();
       },
-      { success: t('customerReturns.done'), invalidate: [['returns'], ['sales'], ['stock'], ['products']] },
+      { success: t('customerReturns.done'), invalidate: [['returns'], ['sales'], ['stock'], ['products'], ['consignment'], ['eshop-accounts']] },
     );
 
   const exchange = () => {
@@ -149,6 +149,8 @@ export function ReturnsPage() {
   };
 
   const cashCurrencies = (currencies.data ?? []).filter((currency) => currency.active).map((currency) => currency.code);
+  // An e-shop order: the e-shop refunds its customer, so no money is paid back here and there is no exchange (FR-E5).
+  const eshopName = withoutSale ? null : (sale.data?.eshopName ?? null);
   const ready = chosen.length > 0 && reasonId !== undefined && chosen.every((line) => line.saleLineId !== null || (line.unitRefund !== null && !Number.isNaN(line.unitRefund)));
   return (
     <>
@@ -290,7 +292,8 @@ export function ReturnsPage() {
               <Select placeholder={t('customerReturns.why')} aria-label={t('customerReturns.why')} style={{ width: '100%' }} value={reasonId} onChange={setReasonId} options={(reasons.data ?? []).filter((r) => r.active).map((r) => ({ value: r.id, label: r.name }))} />
               <Input placeholder={t('sale.note')} value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
               <Statistic title={t('customerReturns.credit')} value={money(credit)} />
-              {refunds.map((line) => {
+              {eshopName && <Alert type="info" showIcon message={t('customerReturns.eshopRefunds', { name: eshopName })} />}
+              {!eshopName && refunds.map((line) => {
                 const method = methods.data?.find((m) => m.id === line.methodId);
                 return (
                   <Space key={line.key} wrap>
@@ -314,13 +317,15 @@ export function ReturnsPage() {
                   </Space>
                 );
               })}
-              <Button size="small" icon={<PlusOutlined />} onClick={() => methods.data?.[0] && setRefunds((all) => [...all, { key: `r${all.length + 1}`, methodId: methods.data![0]!.id, currencyCode: home.code, amount: null }])}>
-                {t('customerReturns.splitRefund')}
-              </Button>
+              {!eshopName && (
+                <Button size="small" icon={<PlusOutlined />} onClick={() => methods.data?.[0] && setRefunds((all) => [...all, { key: `r${all.length + 1}`, methodId: methods.data![0]!.id, currencyCode: home.code, amount: null }])}>
+                  {t('customerReturns.splitRefund')}
+                </Button>
+              )}
               <Button type="primary" block loading={busy} disabled={!ready} onClick={() => void refund()}>
-                {t('customerReturns.refund', { amount: formatMoney(credit, home) })}
+                {eshopName ? t('customerReturns.takeBack') : t('customerReturns.refund', { amount: formatMoney(credit, home) })}
               </Button>
-              <Button block icon={<SwapOutlined />} disabled={!ready} onClick={exchange}>
+              <Button block icon={<SwapOutlined />} disabled={!ready || eshopName !== null} onClick={exchange}>
                 {t('customerReturns.exchange')}
               </Button>
             </Space>

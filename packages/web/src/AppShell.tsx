@@ -3,11 +3,14 @@ import {
   BankOutlined,
   BarcodeOutlined,
   CarOutlined,
+  ClockCircleOutlined,
   ContainerOutlined,
   CreditCardOutlined,
   DesktopOutlined,
   DollarOutlined,
   ExceptionOutlined,
+  ExportOutlined,
+  FileAddOutlined,
   FileDoneOutlined,
   InboxOutlined,
   GlobalOutlined,
@@ -24,10 +27,12 @@ import {
   ShoppingCartOutlined,
   WalletOutlined,
   SettingOutlined,
+  SolutionOutlined,
   ShopOutlined,
   SkinOutlined,
   TeamOutlined,
   TruckOutlined,
+  UsergroupAddOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { Button, Layout, Menu, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
@@ -57,6 +62,9 @@ import { SupplierPaymentsPage } from './pages/buying/PaymentsPages';
 import { NewPurchasePage, PurchasePage, PurchasesPage } from './pages/buying/PurchasesPages';
 import { NewReturnPage, SupplierReturnsPage } from './pages/buying/ReturnsPages';
 import { SupplierAccountPage } from './pages/buying/SupplierAccountPage';
+import { ConsignmentAgeingPage, ConsignorAccountPage, ConsignorsPage } from './pages/consignment/ConsignorsPages';
+import { ConsignmentReceiptPage, ConsignmentReceiptsPage, ConsignorReturnsPage, NewConsignmentReceiptPage, NewConsignorReturnPage } from './pages/consignment/ReceiptsPages';
+import { EshopAccountPage, EshopAccountsPage } from './pages/eshops/EshopAccountsPages';
 import { DayClosePage } from './pages/selling/DayClosePage';
 import { DeliveriesPage } from './pages/selling/DeliveriesPage';
 import { ReturnsPage } from './pages/selling/ReturnsPage';
@@ -121,7 +129,26 @@ export function AppShell({ status }: { status: StatusResponse }) {
               { key: '/suppliers', icon: <TruckOutlined />, label: t('shell.suppliers') },
             ],
           },
-          { key: '/eshops', icon: <GlobalOutlined />, label: t('shell.eshops') },
+          {
+            key: 'consignment',
+            icon: <SolutionOutlined />,
+            label: t('shell.consignment'),
+            children: [
+              { key: '/consignment/receipts', icon: <FileAddOutlined />, label: t('shell.consignmentReceipts') },
+              { key: '/consignment/consignors', icon: <UsergroupAddOutlined />, label: t('shell.consignors') },
+              { key: '/consignment/returns', icon: <ExportOutlined />, label: t('shell.givenBack') },
+              { key: '/consignment/ageing', icon: <ClockCircleOutlined />, label: t('shell.ageing') },
+            ],
+          },
+          {
+            key: 'eshops',
+            icon: <GlobalOutlined />,
+            label: t('shell.eshops'),
+            children: [
+              { key: '/eshops', icon: <GlobalOutlined />, label: t('shell.eshopList') },
+              { key: '/eshop-accounts', icon: <DollarOutlined />, label: t('shell.eshopAccounts') },
+            ],
+          },
           {
             key: 'settings',
             icon: <SettingOutlined />,
@@ -216,6 +243,16 @@ export function AppShell({ status }: { status: StatusResponse }) {
                 <Route path="/stock/labels" element={<LabelsPage />} />
                 <Route path="/settings/selling" element={<SalesSettingsPage />} />
                 <Route path="/eshops" element={<EshopsPage />} />
+                <Route path="/eshop-accounts" element={<EshopAccountsPage />} />
+                <Route path="/eshop-accounts/:id" element={<EshopAccountPage />} />
+                <Route path="/consignment/receipts" element={<ConsignmentReceiptsPage />} />
+                <Route path="/consignment/receipts/new" element={<NewConsignmentReceiptPage />} />
+                <Route path="/consignment/receipts/:id" element={<ConsignmentReceiptPage />} />
+                <Route path="/consignment/returns" element={<ConsignorReturnsPage />} />
+                <Route path="/consignment/returns/new" element={<NewConsignorReturnPage />} />
+                <Route path="/consignment/consignors" element={<ConsignorsPage />} />
+                <Route path="/consignment/consignors/:id" element={<ConsignorAccountPage />} />
+                <Route path="/consignment/ageing" element={<ConsignmentAgeingPage />} />
                 <Route path="/settings/store" element={<StorePage />} />
                 <Route path="/settings/lists" element={<ListsPage />} />
                 <Route path="/settings/currencies" element={<CurrenciesPage />} />
@@ -256,6 +293,8 @@ function selectedKey(items: MenuItems, path: string): string {
 function openKeys(path: string): string[] {
   if (path.startsWith('/settings')) return ['settings'];
   if (path.startsWith('/stock')) return ['stock'];
+  if (path.startsWith('/consignment')) return ['consignment'];
+  if (path.startsWith('/eshop')) return ['eshops'];
   if (['/sales', '/returns', '/deliveries', '/day-close'].some((prefix) => path.startsWith(prefix))) return ['selling'];
   if (['/purchases', '/supplier-payments', '/supplier-returns', '/suppliers'].some((prefix) => path.startsWith(prefix))) return ['buying'];
   return [];

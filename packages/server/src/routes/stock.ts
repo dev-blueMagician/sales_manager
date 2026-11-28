@@ -117,7 +117,7 @@ export function stockRoutes(deps: AppDeps): Router {
       const status = decideDamage(db, clock, actorOf(req), id, input);
       writeAudit(db, clock, actorOf(req), 'damage.decided', { entity: 'damage', entityId: id, details: { status, salePrice: input.salePrice, note: input.note } });
     })();
-    changed('damage', 'stock', 'products');
+    changed('damage', 'stock', 'products', 'consignment');
     res.json({ ok: true });
   });
 

@@ -40,9 +40,17 @@ a reference only; no code is shared.
   - customer returns (with or without the sale) and exchanges
   - receipts, barcode labels, approvals by PIN or by request to the Admin's PC, the day close, the User's home
 
-  Not done: the *(Could)* hold a sale and store credit. 157 unit and API tests and 5 browser tests pass.
-  ESLint isn't set up yet; `tsc` runs strict.
-- Next: the clerk trial of the sale screen (needs the store), then Phase 5 (consignment and e-shops).
+  Not done: the *(Could)* hold a sale and store credit. Committed.
+- 2026-11-28: Phase 5 (consignment and e-shops) done:
+  - consignment receipts that set each product's payout rule and minimum price; giving goods back; damaged
+    consigned goods given back or paid for; what we owe each consignor as a ledger, paid out entry by entry, with
+    goods brought back taken off the next payout; statements; ageing
+  - e-shop orders on the sale screen with each line's commission (product, category, e-shop default); what each
+    e-shop owes as a ledger; returns and failed deliveries; settlements with bank charges; statements
+
+  177 unit and API tests and 6 browser tests pass. ESLint isn't set up yet; `tsc` runs strict.
+- Still to do: the clerk trial of the sale screen (needs the store), and the worked examples checked by hand with the
+  client. Next: Phase 6 (money and statistics).
 - Commit only when the user asks.
 
 ## Toolchain
@@ -74,10 +82,10 @@ a reference only; no code is shared.
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`). Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
 | `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`), `pages/` (`selling/` for the sale screen and the rest of Phase 4), `locales/en.json` |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5), `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
@@ -95,8 +103,14 @@ a reference only; no code is shared.
 - Stock only changes through `services/stock.ts` (`receiveStock`, `issueStock`, `transferStock`,
   `reverseMovements`); triggers keep `stock_levels` and `stock_values` equal to `stock_movements`. Money in and out
   of accounts only through `addAccountEntry`. Ledgers, document lines and the audit log are insert-only; documents
-  are corrected by reversing. `stockAndBuying.test.ts` and `selling.test.ts` check the invariants after each
-  scenario (stock equals the ledger; each sale's payments and cash on delivery equal its total): keep doing that.
+  are corrected by reversing. `stockAndBuying.test.ts`, `selling.test.ts` and `consignment.test.ts` check the
+  invariants after each scenario (stock equals the ledger; each sale's payments and cash on delivery, or the e-shop's
+  share, equal its total; each payout pays exactly its entries): keep doing that.
+- What we owe consignors only changes through `consignorEntry` (`services/consignment.ts`), and what e-shops owe us
+  only through `eshopEntry` (`services/eshopAccounts.ts`): both are insert-only ledgers in the home currency. A sale,
+  return, void or failed delivery writes to them in its own transaction. A consigned product's payout rule comes from
+  `consignmentTerms` (its latest receipt, else the consignor's usual rule); an e-shop line's commission rule from
+  `eshopCommissionRule` (`services/products.ts`), which the product page uses too.
 - Sale money goes through `recordMoney` (`services/sales.ts`) into `sale_payments`, which is insert-only and signed:
   change, refunds, voids and failed deliveries are rows of their own.
 - Approvals (FR-A4): a service that needs one calls `useApproval` inside its saving transaction, so an approval is

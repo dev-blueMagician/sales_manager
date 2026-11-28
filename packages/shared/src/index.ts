@@ -9,3 +9,5 @@ export * from './stockApi';
 export * from './importing';
 export * from './selling';
 export * from './sellingApi';
+export * from './consignment';
+export * from './partnersApi';

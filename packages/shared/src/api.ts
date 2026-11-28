@@ -139,7 +139,9 @@ export type DataTopic =
   | 'deliveries'
   | 'returns'
   | 'approvals'
-  | 'day-close';
+  | 'day-close'
+  | 'consignment'
+  | 'eshop-accounts';
 
 export interface CurrencyRef {
   code: string;
@@ -350,6 +352,8 @@ export interface ProductDetail {
   costPrice?: number;
   defaultSupplierId?: number | null;
   commissions?: Array<{ eshopId: number; rule: CommissionRule }>;
+  /** Admin only, for a consignor's product: what the consignor gets, and the lowest price agreed (FR-N1). */
+  consignment?: { rule: PayoutRule | null; minPrice: number | null } | null;
 }
 
 export interface PriceChange {

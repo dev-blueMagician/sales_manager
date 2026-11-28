@@ -24,7 +24,7 @@ import {
   Typography,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import type { DamageReport, DamageStatus, StockAdjustmentSummary, StockListResponse, StockRow, VariantHit } from '@sm/shared';
@@ -261,22 +261,34 @@ export function DamagedPage() {
   );
 }
 
+interface DecisionValues {
+  decision: 'write_off' | 'repaired' | 'for_sale' | 'return' | 'return_consignor' | 'pay_consignor';
+  salePrice: number | null;
+  amount: number | null;
+  note?: string;
+}
+
 function DamageDrawer({ id, onClose }: { id: number; onClose: () => void }) {
   const { t } = useTranslation();
   const isAdmin = useIsAdmin();
   const money = useMoney();
   const navigate = useNavigate();
   const { busy, run } = useAction();
-  const [form] = Form.useForm<{ decision: 'write_off' | 'repaired' | 'for_sale' | 'return'; salePrice: number | null; note?: string }>();
+  const [form] = Form.useForm<DecisionValues>();
   const report = useQuery({ queryKey: ['damage', 'one', id], queryFn: () => api.get<DamageReport>(`/damage-reports/${id}`) });
   const decision = Form.useWatch('decision', form);
   const data = report.data;
-  const decide = (values: { decision: 'write_off' | 'repaired' | 'for_sale' | 'return'; salePrice: number | null; note?: string }) => {
+  // A consignor's goods are given back or paid for, never written off (FR-N6); our own can go back to a supplier.
+  const choices = data?.consignorId ? (['return_consignor', 'pay_consignor', 'repaired', 'for_sale'] as const) : (['write_off', 'repaired', 'for_sale', 'return'] as const);
+  useEffect(() => {
+    if (data) form.setFieldValue('decision', data.consignorId ? 'return_consignor' : 'write_off');
+  }, [data, form]);
+  const decide = (values: DecisionValues) => {
     if (values.decision === 'return') {
       navigate(`/supplier-returns/new?damage=${id}`);
       return;
     }
-    void run(() => api.post(`/damage-reports/${id}/decision`, values), { form, success: t('common.saved'), invalidate: STOCK_KEYS, onDone: onClose });
+    void run(() => api.post(`/damage-reports/${id}/decision`, values), { form, success: t('common.saved'), invalidate: [...STOCK_KEYS, ['consignment']], onDone: onClose });
   };
   return (
     <Drawer open width={560} title={data ? `${data.number} · ${data.sku}` : t('damage.title')} onClose={onClose}>
@@ -290,6 +302,7 @@ function DamageDrawer({ id, onClose }: { id: number; onClose: () => void }) {
               { key: 'quantity', label: t('damage.quantity'), children: data.quantity },
               { key: 'reason', label: t('damage.reason'), children: data.reasonName },
               ...(data.note ? [{ key: 'note', label: t('damage.note'), children: data.note }] : []),
+              ...(data.consignorName ? [{ key: 'consignor', label: t('consignment.consignor'), children: data.consignorName }] : []),
               { key: 'by', label: t('damage.by'), children: `${data.createdBy ?? '—'}, ${dayjs(data.createdAt).format('YYYY-MM-DD HH:mm')}` },
               { key: 'status', label: t('damage.status'), children: <Tag color={DAMAGE_COLOURS[data.status]}>{t(`damageStatus.${data.status}`)}</Tag> },
               ...(data.salePrice !== null ? [{ key: 'price', label: t('damage.salePrice'), children: money(data.salePrice) }] : []),
@@ -303,11 +316,11 @@ function DamageDrawer({ id, onClose }: { id: number; onClose: () => void }) {
           </Space>
           {isAdmin && data.status === 'open' && (
             <Card title={t('damage.decide')} size="small">
-              <Form name="damageDecision" form={form} layout="vertical" requiredMark={false} onFinish={decide} initialValues={{ decision: 'write_off', salePrice: null }}>
+              <Form name="damageDecision" form={form} layout="vertical" requiredMark={false} onFinish={decide} initialValues={{ decision: 'write_off', salePrice: null, amount: null }}>
                 <Form.Item name="decision">
                   <Radio.Group>
                     <Space direction="vertical">
-                      {(['write_off', 'repaired', 'for_sale', 'return'] as const).map((value) => (
+                      {choices.map((value) => (
                         <Radio key={value} value={value}>
                           {t(`damage.decisions.${value}`)}
                         </Radio>
@@ -318,6 +331,16 @@ function DamageDrawer({ id, onClose }: { id: number; onClose: () => void }) {
                 {decision === 'for_sale' && (
                   <Form.Item name="salePrice" label={t('damage.salePrice')} rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { min: 0 })]}>
                     <MoneyInput style={{ width: 180 }} />
+                  </Form.Item>
+                )}
+                {decision === 'pay_consignor' && (
+                  <Form.Item
+                    name="amount"
+                    label={t('damage.payAmount')}
+                    extra={data.fixedPayout ? t('damage.payFixed', { amount: money(data.fixedPayout) }) : t('damage.payAgreed')}
+                    rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { min: 0, optional: Boolean(data.fixedPayout) })]}
+                  >
+                    <MoneyInput style={{ width: 180 }} placeholder={data.fixedPayout ? money(data.fixedPayout) : undefined} />
                   </Form.Item>
                 )}
                 {decision !== 'return' && (

@@ -23,7 +23,7 @@ export function SaleStatusTag({ sale, full = false }: { sale: SaleSummary; full?
   return (
     <Space size={4} wrap>
       {(full || sale.status !== 'completed') && <Tag color={SALE_STATUS_COLOURS[sale.status]}>{t(`saleStatus.${sale.status}`)}</Tag>}
-      {sale.channel !== 'store' && <Tag color="blue">{t(`channels.${sale.channel}`)}</Tag>}
+      {sale.channel !== 'store' && <Tag color="blue">{sale.eshopName ? `${sale.eshopName}${sale.eshopOrderNo ? ` · ${sale.eshopOrderNo}` : ''}` : t(`channels.${sale.channel}`)}</Tag>}
       {sale.deliveryStatus && sale.status === 'completed' && <Tag>{t(`deliveryStatus.${sale.deliveryStatus}`)}</Tag>}
       {sale.returned && <Tag color="orange">{t('sales.returned')}</Tag>}
     </Space>
@@ -36,7 +36,7 @@ export function SalesPage() {
   const isAdmin = useIsAdmin();
   const money = useMoney();
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>([dayjs(), dayjs()]);
-  const [channel, setChannel] = useState<'all' | 'store' | 'delivery'>('all');
+  const [channel, setChannel] = useState<'all' | 'store' | 'delivery' | 'eshop'>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<number | null>(null);
@@ -69,6 +69,7 @@ export function SalesPage() {
             { value: 'all', label: t('common.all') },
             { value: 'store', label: t('channels.store') },
             { value: 'delivery', label: t('channels.delivery') },
+            { value: 'eshop', label: t('channels.eshop') },
           ]}
         />
         <Input.Search allowClear placeholder={t('sales.search')} aria-label={t('sales.search')} style={{ width: 260 }} onChange={(event) => { setSearch(event.target.value.trim()); setPage(1); }} />
@@ -178,6 +179,9 @@ export function SaleDrawer({ id, onClose }: { id: number; onClose: () => void })
               { title: t('sale.discount'), align: 'right', render: (_value, line) => (line.lineDiscount + line.saleDiscount ? `−${money(line.lineDiscount + line.saleDiscount)}` : '') },
               { title: t('sale.lineTotal'), align: 'right', render: (_value, line) => money(line.net) },
               ...(isAdmin ? [{ title: t('sales.cost'), align: 'right' as const, render: (_value: unknown, line: SaleDetail['lines'][number]) => money(line.cost) }] : []),
+              ...(isAdmin && data.channel === 'eshop'
+                ? [{ title: t('eshopAccounts.commission'), align: 'right' as const, render: (_value: unknown, line: SaleDetail['lines'][number]) => money(line.commission ?? 0) }]
+                : []),
               { title: t('customerReturns.returned'), align: 'right', render: (_value, line) => line.returned || '' },
             ]}
           />
@@ -187,18 +191,22 @@ export function SaleDrawer({ id, onClose }: { id: number; onClose: () => void })
             {data.deliveryFee > 0 && <Statistic title={t('sale.deliveryFee')} value={money(data.deliveryFee)} />}
             <Statistic title={t('sales.total')} value={money(data.total)} />
             {data.cod > 0 && <Statistic title={t('sale.cod')} value={money(data.cod)} />}
+            {data.eshopCommission !== undefined && <Statistic title={t('eshopAccounts.commission')} value={money(data.eshopCommission + (data.eshopOrderFee ?? 0))} />}
+            {data.eshopDue !== undefined && <Statistic title={t('eshopAccounts.owesForIt', { name: data.eshopName })} value={money(data.eshopDue)} />}
           </Space>
-          <Table
-            rowKey="id"
-            size="small"
-            pagination={false}
-            dataSource={data.payments}
-            columns={[
-              { title: t('sales.payment'), render: (_value, p) => `${t(`paymentKinds.${p.kind}`)}${p.methodName ? ` · ${p.methodName}` : ''}` },
-              { title: t('payments.amount'), align: 'right', render: (_value, p) => formatIn(p.amount, p.currencyCode) },
-              { title: t('purchases.totalHome'), align: 'right', render: (_value, p) => money(p.homeAmount) },
-            ]}
-          />
+          {data.payments.length > 0 && (
+            <Table
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={data.payments}
+              columns={[
+                { title: t('sales.payment'), render: (_value, p) => `${t(`paymentKinds.${p.kind}`)}${p.methodName ? ` · ${p.methodName}` : ''}` },
+                { title: t('payments.amount'), align: 'right', render: (_value, p) => formatIn(p.amount, p.currencyCode) },
+                { title: t('purchases.totalHome'), align: 'right', render: (_value, p) => money(p.homeAmount) },
+              ]}
+            />
+          )}
           {data.delivery && (
             <Descriptions
               size="small"

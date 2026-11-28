@@ -33,6 +33,11 @@ export function SalesSettingsPage() {
               </Form.Item>
             </Space>
           </Card>
+          <Card title={t('salesSettings.consignment')}>
+            <Form.Item name="consignmentAgeDays" label={t('salesSettings.ageDays')} extra={t('salesSettings.ageDaysHelp')} rules={[{ required: true, message: t('common.required') }]}>
+              <InputNumber min={1} max={3650} precision={0} addonAfter={t('suppliers.days')} style={{ width: 150 }} />
+            </Form.Item>
+          </Card>
           <Card title={t('salesSettings.receipt')}>
             <Form.Item name="storeAddress" label={t('salesSettings.address')}>
               <Input.TextArea maxLength={300} autoSize={{ minRows: 1, maxRows: 3 }} />

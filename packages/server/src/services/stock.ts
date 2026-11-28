@@ -10,6 +10,7 @@ import {
   type Location,
   type MovementListResponse,
   type MovementQuery,
+  type PayoutKind,
   type StockListResponse,
   type StockQuery,
   type VariantHit,
@@ -177,9 +178,12 @@ export function searchVariants(db: Db, q: string, limit: number, admin: boolean)
     SELECT v.id AS variant_id, p.id AS product_id, p.code, p.title, s.name AS size_name, c.name AS colour_name, c.hex AS colour_hex,
       v.sku, v.barcode, ifnull(v.selling_price, p.selling_price) AS price, ifnull(sl.quantity, 0) AS on_hand,
       p.owner_supplier_id IS NOT NULL AS consigned, (v.active = 1 AND p.active = 1) AS active,
-      (SELECT ph.thumb FROM product_photos ph WHERE ph.product_id = p.id ORDER BY ph.sort_order, ph.id LIMIT 1) AS thumb
+      (SELECT ph.thumb FROM product_photos ph WHERE ph.product_id = p.id ORDER BY ph.sort_order, ph.id LIMIT 1) AS thumb,
+      p.owner_supplier_id AS consignor_id, o.name AS consignor_name, p.min_price, v.reorder_level,
+      ifnull(p.payout_kind, o.payout_kind) AS payout_kind, CASE WHEN p.payout_kind IS NULL THEN o.payout_value ELSE p.payout_value END AS payout_value
     FROM variants v JOIN products p ON p.id = v.product_id
     LEFT JOIN sizes s ON s.id = v.size_id LEFT JOIN colours c ON c.id = v.colour_id
+    LEFT JOIN suppliers o ON o.id = p.owner_supplier_id
     LEFT JOIN stock_levels sl ON sl.variant_id = v.id AND sl.location_id = ${store}`;
   type Row = {
     variant_id: number;
@@ -196,6 +200,12 @@ export function searchVariants(db: Db, q: string, limit: number, admin: boolean)
     consigned: number;
     active: number;
     thumb: string | null;
+    consignor_id: number | null;
+    consignor_name: string | null;
+    min_price: number | null;
+    reorder_level: number | null;
+    payout_kind: PayoutKind | null;
+    payout_value: number | null;
   };
   const exact = db.prepare(`${select} WHERE v.barcode = ? OR v.sku = ?`).all(q, q) as Row[];
   const like = likeText(q);
@@ -223,9 +233,18 @@ export function searchVariants(db: Db, q: string, limit: number, admin: boolean)
     price: row.price,
     onHand: row.on_hand,
     consigned: row.consigned === 1,
+    consignorId: row.consignor_id,
+    consignorName: row.consignor_name,
+    minPrice: row.min_price,
+    reorderLevel: row.reorder_level,
     active: row.active === 1,
     thumbUrl: imageUrl(row.thumb),
-    ...(admin ? { unitCost: unitCostNow(db, row.variant_id) } : {}),
+    ...(admin
+      ? {
+          unitCost: unitCostNow(db, row.variant_id),
+          payoutRule: row.consigned === 1 && row.payout_kind && row.payout_value !== null ? { kind: row.payout_kind, value: row.payout_value } : null,
+        }
+      : {}),
   }));
 }
 

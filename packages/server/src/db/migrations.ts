@@ -777,6 +777,176 @@ const SELLING = `
   ) STRICT, WITHOUT ROWID;
 `;
 
+/**
+ * 5: consignment and e-shops (Phase 5). Consignors' goods come in on receipts that set each product's payout rule;
+ * what we owe each consignor is a ledger, paid out entry by entry. E-shop orders keep their commission on each line,
+ * and what each e-shop owes us is a ledger too, settled by its payments.
+ */
+const CONSIGNMENT_AND_ESHOPS = `
+  -- A consignor's product carries the terms of its latest receipt (FR-N1); with none, the consignor's usual rule.
+  ALTER TABLE products ADD COLUMN payout_kind TEXT CHECK (payout_kind IN ('consignor_percent', 'store_percent', 'consignor_fixed', 'store_fixed'));
+  ALTER TABLE products ADD COLUMN payout_value INTEGER CHECK (payout_value >= 0);
+  ALTER TABLE products ADD COLUMN min_price INTEGER CHECK (min_price >= 0);
+
+  CREATE TABLE consignment_receipts (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    consignor_id    INTEGER NOT NULL REFERENCES suppliers (id),
+    receipt_date    TEXT NOT NULL,
+    end_date        TEXT,
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK (end_date IS NULL OR end_date >= receipt_date),
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX consignment_receipts_consignor ON consignment_receipts (consignor_id, receipt_date);
+
+  CREATE TABLE consignment_receipt_lines (
+    id           INTEGER PRIMARY KEY,
+    receipt_id   INTEGER NOT NULL REFERENCES consignment_receipts (id),
+    variant_id   INTEGER NOT NULL REFERENCES variants (id),
+    quantity     INTEGER NOT NULL CHECK (quantity > 0),
+    price        INTEGER NOT NULL CHECK (price >= 0),
+    min_price    INTEGER CHECK (min_price >= 0),
+    payout_kind  TEXT NOT NULL CHECK (payout_kind IN ('consignor_percent', 'store_percent', 'consignor_fixed', 'store_fixed')),
+    payout_value INTEGER NOT NULL CHECK (payout_value >= 0),
+    CHECK (payout_kind NOT LIKE '%_percent' OR payout_value <= 10000)
+  ) STRICT;
+  CREATE INDEX consignment_receipt_lines_receipt ON consignment_receipt_lines (receipt_id);
+  CREATE INDEX consignment_receipt_lines_variant ON consignment_receipt_lines (variant_id);
+  ${insertOnly('consignment_receipt_lines', 'Receipt lines')}
+
+  -- Unsold goods given back to their consignor (FR-N5, FR-N6).
+  CREATE TABLE consignor_returns (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    consignor_id    INTEGER NOT NULL REFERENCES suppliers (id),
+    return_date     TEXT NOT NULL,
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX consignor_returns_consignor ON consignor_returns (consignor_id, return_date);
+
+  CREATE TABLE consignor_return_lines (
+    id          INTEGER PRIMARY KEY,
+    return_id   INTEGER NOT NULL REFERENCES consignor_returns (id),
+    variant_id  INTEGER NOT NULL REFERENCES variants (id),
+    location_id INTEGER NOT NULL REFERENCES locations (id),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0)
+  ) STRICT;
+  CREATE INDEX consignor_return_lines_return ON consignor_return_lines (return_id);
+  ${insertOnly('consignor_return_lines', 'Return lines')}
+
+  ALTER TABLE damage_reports ADD COLUMN consignor_return_id INTEGER REFERENCES consignor_returns (id);
+
+  -- Payouts to consignors (FR-N3), in the home currency from a home-currency account.
+  CREATE TABLE consignor_payouts (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    consignor_id    INTEGER NOT NULL REFERENCES suppliers (id),
+    payout_date     TEXT NOT NULL,
+    account_id      INTEGER NOT NULL REFERENCES money_accounts (id),
+    amount          INTEGER NOT NULL CHECK (amount > 0),
+    reference       TEXT,
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX consignor_payouts_consignor ON consignor_payouts (consignor_id, payout_date);
+
+  -- What we owe each consignor, in the home currency (FR-N2 to FR-N6): + for goods sold or damaged goods paid for,
+  -- - for goods coming back, - for a payout. Each payout pays a set of the other entries.
+  CREATE TABLE consignor_entries (
+    id               INTEGER PRIMARY KEY,
+    consignor_id     INTEGER NOT NULL REFERENCES suppliers (id),
+    kind             TEXT NOT NULL CHECK (kind IN ('sale', 'return', 'void', 'failed', 'damage', 'payout', 'payout_reversal')),
+    amount           INTEGER NOT NULL CHECK (amount <> 0),
+    sale_line_id     INTEGER REFERENCES sale_lines (id),
+    return_line_id   INTEGER REFERENCES return_lines (id),
+    damage_report_id INTEGER REFERENCES damage_reports (id),
+    payout_id        INTEGER REFERENCES consignor_payouts (id),
+    business_date    TEXT NOT NULL,
+    ${MADE}
+  ) STRICT;
+  CREATE INDEX consignor_entries_consignor ON consignor_entries (consignor_id, business_date);
+  CREATE INDEX consignor_entries_sale_line ON consignor_entries (sale_line_id);
+  ${insertOnly('consignor_entries', "What is owed to consignors")}
+
+  CREATE TABLE consignor_payout_lines (
+    payout_id INTEGER NOT NULL REFERENCES consignor_payouts (id),
+    entry_id  INTEGER NOT NULL REFERENCES consignor_entries (id),
+    PRIMARY KEY (payout_id, entry_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX consignor_payout_lines_entry ON consignor_payout_lines (entry_id);
+  ${insertOnly('consignor_payout_lines', 'Payout lines')}
+
+  -- E-shop orders (FR-E3, FR-E4): each line keeps its commission and the rule it came from; the sale keeps the whole
+  -- commission (with any on the delivery fee), the e-shop's fee per order, and what the e-shop owes for it.
+  ALTER TABLE sales ADD COLUMN eshop_commission INTEGER NOT NULL DEFAULT 0 CHECK (eshop_commission >= 0);
+  ALTER TABLE sales ADD COLUMN eshop_order_fee INTEGER NOT NULL DEFAULT 0 CHECK (eshop_order_fee >= 0);
+  ALTER TABLE sales ADD COLUMN eshop_due INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sale_lines ADD COLUMN commission INTEGER NOT NULL DEFAULT 0 CHECK (commission >= 0);
+  ALTER TABLE sale_lines ADD COLUMN commission_kind TEXT CHECK (commission_kind IN ('percent', 'fixed'));
+  ALTER TABLE sale_lines ADD COLUMN commission_value INTEGER CHECK (commission_value >= 0);
+  ALTER TABLE sale_lines ADD COLUMN commission_source TEXT CHECK (commission_source IN ('product', 'category', 'eshop'));
+  ALTER TABLE return_lines ADD COLUMN commission INTEGER NOT NULL DEFAULT 0 CHECK (commission >= 0);
+
+  -- What an e-shop pays us (FR-E6): money into an account, and any difference, such as bank charges, with a reason.
+  CREATE TABLE eshop_settlements (
+    id                INTEGER PRIMARY KEY,
+    number            TEXT NOT NULL UNIQUE,
+    eshop_id          INTEGER NOT NULL REFERENCES eshops (id),
+    settlement_date   TEXT NOT NULL,
+    account_id        INTEGER REFERENCES money_accounts (id),
+    currency_code     TEXT NOT NULL REFERENCES currencies (code),
+    amount            INTEGER NOT NULL CHECK (amount >= 0),
+    rate              INTEGER NOT NULL CHECK (rate > 0),
+    home_amount       INTEGER NOT NULL CHECK (home_amount >= 0),
+    difference        INTEGER NOT NULL DEFAULT 0,
+    difference_reason TEXT,
+    reference         TEXT,
+    note              TEXT,
+    reversed_at       TEXT,
+    reversed_by       INTEGER REFERENCES users (id),
+    reversal_reason   TEXT,
+    ${MADE},
+    CHECK (amount > 0 OR difference <> 0),
+    CHECK ((amount = 0) = (account_id IS NULL)),
+    CHECK ((difference = 0) = (difference_reason IS NULL)),
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX eshop_settlements_eshop ON eshop_settlements (eshop_id, settlement_date);
+
+  -- What each e-shop owes us, in the home currency (FR-E4 to FR-E7): + an order, - returns, failed deliveries, voids
+  -- and settlements. fee is the commission the e-shop keeps on goods that came back (D3).
+  CREATE TABLE eshop_entries (
+    id            INTEGER PRIMARY KEY,
+    eshop_id      INTEGER NOT NULL REFERENCES eshops (id),
+    kind          TEXT NOT NULL CHECK (kind IN ('order', 'return', 'void', 'failed', 'settlement', 'difference', 'settlement_reversal')),
+    amount        INTEGER NOT NULL,
+    fee           INTEGER NOT NULL DEFAULT 0 CHECK (fee >= 0),
+    sale_id       INTEGER REFERENCES sales (id),
+    return_id     INTEGER REFERENCES customer_returns (id),
+    settlement_id INTEGER REFERENCES eshop_settlements (id),
+    business_date TEXT NOT NULL,
+    ${MADE},
+    CHECK (amount <> 0 OR fee <> 0)
+  ) STRICT;
+  CREATE INDEX eshop_entries_eshop ON eshop_entries (eshop_id, business_date);
+  CREATE INDEX eshop_entries_sale ON eshop_entries (sale_id);
+  ${insertOnly('eshop_entries', 'What e-shops owe')}
+`;
+
 export const migrations: string[] = [
   // 1: foundation (Phase 1)
   `
@@ -865,4 +1035,5 @@ export const migrations: string[] = [
   MASTER_DATA,
   STOCK_AND_BUYING,
   SELLING,
+  CONSIGNMENT_AND_ESHOPS,
 ];
