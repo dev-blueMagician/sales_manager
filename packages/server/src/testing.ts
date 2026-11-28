@@ -1,6 +1,6 @@
 /** Helpers for API tests: an app on an in-memory database, with its own key pair, machine code and clock. */
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -9,6 +9,7 @@ import { createApp } from './app';
 import { openDatabase, type Db } from './db/database';
 import { EventHub } from './events';
 import { REQUEST_HEADER } from './http/security';
+import { ImageStore } from './services/images';
 import { LicenceService } from './services/licence';
 import { setPasswordCostForTests } from './services/passwords';
 
@@ -60,12 +61,16 @@ function browser(app: TestApp['app'], lan: boolean) {
 
 export function createTestApp(): TestApp {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const dataDir = mkdtempSync(join(tmpdir(), 'sales-test-'));
+  // Inside a dot folder, like the development data in .data, so code that skips dot folders shows up in tests.
+  const tempDir = mkdtempSync(join(tmpdir(), 'sales-test-'));
+  const dataDir = join(tempDir, '.data');
+  mkdirSync(dataDir);
   const db = openDatabase(':memory:');
   const clock = new FakeClock();
   const licence = new LicenceService({ dataDir, publicKey, machineCode: () => TEST_MACHINE_CODE, clock });
   const events = new EventHub();
-  const app = createApp({ db, licence, clock, events, webDir: null, isLoopback: (req) => req.get('x-test-lan') !== '1' });
+  const images = new ImageStore(join(dataDir, 'images'));
+  const app = createApp({ db, licence, clock, events, images, webDir: null, isLoopback: (req) => req.get('x-test-lan') !== '1' });
   const issueKey: TestApp['issueKey'] = (options = {}) =>
     issueLicence(privateKey, {
       machineCode: options.machineCode ?? TEST_MACHINE_CODE,
@@ -88,7 +93,7 @@ export function createTestApp(): TestApp {
     close: () => {
       events.close();
       db.close();
-      rmSync(dataDir, { recursive: true, force: true });
+      rmSync(tempDir, { recursive: true, force: true });
     },
   };
 }
@@ -108,4 +113,27 @@ export async function setUpStore(t: TestApp, options: { seats?: number } = {}): 
     .expect(201);
   await main.post('/api/auth/sign-in', { username: ADMIN.username, password: ADMIN.password }).expect(200);
   return main;
+}
+
+export const CLERK = { username: 'clerk', displayName: 'Clerk', password: 'clerk-own-pass-1' };
+
+/** Registers a second PC, makes a User account and signs it in there, ready to work. */
+export async function setUpClerk(t: TestApp, main: Browser): Promise<Browser> {
+  const counter = t.lanPc();
+  await counter.post('/api/auth/sign-in', ADMIN).expect(200);
+  await counter.post('/api/devices/register', { name: 'Counter PC' }).expect(201);
+  await counter.post('/api/auth/sign-out').expect(200);
+  await main.post('/api/users', { username: CLERK.username, displayName: CLERK.displayName, role: 'user', password: 'first-pass-1' }).expect(201);
+  await counter.post('/api/auth/sign-in', { username: CLERK.username, password: 'first-pass-1' }).expect(200);
+  await counter.post('/api/me/password', { currentPassword: 'first-pass-1', newPassword: CLERK.password }).expect(200);
+  return counter;
+}
+
+/** Bytes that pass as a JPEG photo, as base64. */
+export function fakeJpeg(fill = 1, size = 400): string {
+  const bytes = Buffer.alloc(size, fill);
+  bytes[0] = 0xff;
+  bytes[1] = 0xd8;
+  bytes[2] = 0xff;
+  return bytes.toString('base64');
 }

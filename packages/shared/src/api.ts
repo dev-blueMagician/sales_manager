@@ -1,4 +1,5 @@
 /** Shapes of API responses that the browser and the server both rely on. */
+import type { Audience, CommissionRule, CommissionSource, CourierKind, Gender, MoneyAccountKind, PaymentType, PayoutRule, SettlementPeriod } from './catalogue';
 import type { Role } from './permissions';
 
 export interface ApiErrorBody {
@@ -55,6 +56,8 @@ export interface StatusResponse {
     mustChangePassword: boolean;
   };
   idleLockMinutes: number;
+  /** The home currency, once the first run is done. */
+  homeCurrency: CurrencyRef | null;
 }
 
 export interface UserSummary extends SessionUser {
@@ -103,4 +106,280 @@ export type ServerEvent =
   | { type: 'users.changed' }
   | { type: 'devices.changed' }
   | { type: 'settings.changed' }
+  | { type: 'data.changed'; topics: DataTopic[] }
   | { type: 'session.ended'; reason: 'signed_out' | 'device_removed' | 'user_changed' | 'password_changed' };
+
+// ---- Master data (Phase 2) ----
+
+/** What changed, for live updates: each topic is also the first part of the browser's query keys. */
+export type DataTopic =
+  | 'currencies'
+  | 'payment-methods'
+  | 'money-accounts'
+  | 'lists'
+  | 'categories'
+  | 'size-scales'
+  | 'products'
+  | 'suppliers'
+  | 'customers'
+  | 'couriers'
+  | 'eshops';
+
+export interface CurrencyRef {
+  code: string;
+  symbol: string;
+  decimals: number;
+}
+
+export interface CurrencySummary extends CurrencyRef {
+  name: string;
+  isHome: boolean;
+  active: boolean;
+  /** The latest rate on or before today, scaled by 10^10; the home currency's is always 1. */
+  rate: number | null;
+  rateDate: string | null;
+}
+
+export interface ExchangeRateEntry {
+  date: string;
+  rate: number;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export interface PaymentMethodSummary {
+  id: number;
+  type: PaymentType;
+  name: string;
+  /** null for cash, which takes any active currency. */
+  currencyCode: string | null;
+  active: boolean;
+  sortOrder: number;
+  /** Admin only. */
+  feeBasisPoints?: number;
+  accountId?: number | null;
+  accountName?: string | null;
+}
+
+export interface MoneyAccountSummary {
+  id: number;
+  name: string;
+  kind: MoneyAccountKind;
+  currencyCode: string;
+  openingBalance: number;
+  openingDate: string | null;
+  /** The opening balance plus everything recorded since. */
+  balance: number;
+  active: boolean;
+  methods: string[];
+}
+
+export interface ListItem {
+  id: number;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+  /** Colours only. */
+  code?: string;
+  hex?: string | null;
+}
+
+export interface CategoryItem {
+  id: number;
+  parentId: number | null;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface SizeItem {
+  id: number;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export interface SizeScale {
+  id: number;
+  name: string;
+  active: boolean;
+  sortOrder: number;
+  sizes: SizeItem[];
+}
+
+export interface SupplierSummary {
+  id: number;
+  name: string;
+  contactPerson: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  currencyCode: string;
+  paymentTermsDays: number;
+  sellsToUs: boolean;
+  consignsToUs: boolean;
+  payoutRule: PayoutRule | null;
+  notes: string | null;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface CourierSummary {
+  id: number;
+  name: string;
+  kind: CourierKind;
+  company: string | null;
+  phone: string | null;
+  defaultFee: number;
+  notes: string | null;
+  active: boolean;
+}
+
+export interface EshopSummary {
+  id: number;
+  name: string;
+  active: boolean;
+  /** The rest is for the Admin only. */
+  contact?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  currencyCode?: string;
+  settlementPeriod?: SettlementPeriod;
+  paymentTermsDays?: number;
+  commission?: CommissionRule;
+  orderFee?: number;
+  commissionOnDelivery?: boolean;
+  returnKeepBasisPoints?: number;
+  notes?: string | null;
+  categoryRules?: Array<{ categoryId: number; rule: CommissionRule }>;
+}
+
+export interface PhotoRef {
+  id: number;
+  /** Paths under /api/images. */
+  url: string;
+  thumbUrl: string;
+}
+
+export interface VariantDetail {
+  id: number;
+  sizeId: number | null;
+  sizeName: string | null;
+  colourId: number | null;
+  colourName: string | null;
+  colourHex: string | null;
+  sku: string;
+  barcode: string | null;
+  /** The variant's own selling price, or null to use the product's. */
+  sellingPrice: number | null;
+  /** The price charged: the variant's own, else the product's. */
+  price: number;
+  reorderLevel: number | null;
+  active: boolean;
+  /** Admin only. */
+  costPrice?: number | null;
+}
+
+export interface ProductListItem {
+  id: number;
+  code: string;
+  title: string;
+  categoryName: string | null;
+  brandName: string | null;
+  ownerName: string | null;
+  sellingPrice: number;
+  compareAtPrice: number | null;
+  variantCount: number;
+  thumbUrl: string | null;
+  active: boolean;
+  /** Admin only. */
+  costPrice?: number;
+}
+
+export interface ProductListResponse {
+  total: number;
+  products: ProductListItem[];
+}
+
+export interface ProductDetail {
+  id: number;
+  code: string;
+  title: string;
+  categoryId: number | null;
+  categoryName: string | null;
+  brandId: number | null;
+  brandName: string | null;
+  audience: Audience | null;
+  season: string | null;
+  material: string | null;
+  tags: string[];
+  ownerSupplierId: number | null;
+  ownerName: string | null;
+  notes: string | null;
+  sellingPrice: number;
+  compareAtPrice: number | null;
+  sizeScaleId: number | null;
+  active: boolean;
+  variants: VariantDetail[];
+  photos: PhotoRef[];
+  createdAt: string;
+  /** Admin only. */
+  costPrice?: number;
+  defaultSupplierId?: number | null;
+  commissions?: Array<{ eshopId: number; rule: CommissionRule }>;
+}
+
+export interface PriceChange {
+  at: string;
+  username: string | null;
+  variantSku: string | null;
+  costPrice: number | null;
+  sellingPrice: number | null;
+  compareAtPrice: number | null;
+}
+
+/** The commission each e-shop would take on one product, and where the rule comes from (FR-E2). */
+export interface ProductCommissionPreview {
+  eshopId: number;
+  eshopName: string;
+  rule: CommissionRule;
+  source: CommissionSource;
+}
+
+export interface CustomerSummary {
+  id: number;
+  name: string | null;
+  phone: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  tags: string[];
+  thumbUrl: string | null;
+  erased: boolean;
+}
+
+export interface CustomerListResponse {
+  total: number;
+  customers: CustomerSummary[];
+}
+
+export interface Measurement {
+  heightCm: number | null;
+  weightKg: number | null;
+  measuredAt: string;
+  source: 'profile' | 'sale';
+}
+
+export interface CustomerDetail extends CustomerSummary {
+  email: string | null;
+  address: string | null;
+  job: string | null;
+  social: string | null;
+  gender: Gender | null;
+  birthday: string | null;
+  preferredSizes: string | null;
+  notes: string | null;
+  photoUrl: string | null;
+  photoConsent: boolean;
+  createdAt: string;
+  measurements: Measurement[];
+}

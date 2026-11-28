@@ -8,6 +8,8 @@ const KEYS: Record<ServerEvent['type'], string[][]> = {
   'devices.changed': [['devices'], ['status']],
   'settings.changed': [['status'], ['store-settings']],
   'session.ended': [['status']],
+  // Each topic is the first part of its queries' keys (data.ts); the home currency is also in the status.
+  'data.changed': [],
 };
 
 export function useServerEvents(sessionKey: string | null): void {
@@ -22,6 +24,10 @@ export function useServerEvents(sessionKey: string | null): void {
         return;
       }
       for (const queryKey of KEYS[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
+      if (event.type === 'data.changed') {
+        for (const topic of event.topics) void queryClient.invalidateQueries({ queryKey: [topic] });
+        if (event.topics.includes('currencies')) void queryClient.invalidateQueries({ queryKey: ['status'] });
+      }
       if (event.type === 'session.ended') source.close();
     };
     return () => source.close();

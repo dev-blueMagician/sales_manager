@@ -53,7 +53,7 @@ Section 16 lists what is taken from them.
 
 ## 2. Two PCs on the store network
 
-```
+```text
   Main PC (the Admin's PC)                        Clerk's PC (at the counter)
   +---------------------------------+             +----------------------------+
   | SalesManager Windows service    |    store    | Chrome or Edge only        |
@@ -91,7 +91,7 @@ Section 16 lists what is taken from them.
 
 The same scheme as the Restaurant Manager, written for Node with its built-in `crypto` module.
 
-```
+```text
   Main PC                                          Vendor (you)
   -------                                          ------------
   Activation page shows the machine code --send--> SMKeygen + private key file
@@ -214,10 +214,16 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
 - **FR-C5** **Missing rate.** If a currency has no rate for today, the latest earlier rate is used and the screen
   says how old it is. The Admin's dashboard warns when a rate is more than 1 day old. Only the Admin can override
   the rate on a single payment.
-- **FR-C6** **Money accounts.** Each cash currency (the cash drawer) and each card, bank or e-wallet method is an
-  account with a running balance: sale payments in; refunds and change out; supplier and consignor payments out;
-  expenses out; and transfers between accounts, such as cash taken to the bank, or the card terminal's payout to
-  the bank. The Admin types the opening balances.
+- **FR-C6** **Money accounts.** Each cash currency has its own account, the cash drawer, made when the currency is
+  added. Each card, bank or e-wallet payment method pays into an account. Several methods can share one, as Visa and
+  Mastercard share one card terminal, and a new method gets its own account unless the Admin picks one. Each
+  account keeps a running balance:
+  - in: sale payments
+  - out: refunds and change, supplier and consignor payments, expenses
+  - transfers between accounts, such as cash taken to the bank, or the card terminal's payout to the bank.
+
+  The Admin types each account's opening balance and its date. The starting list is a cash drawer for the home
+  currency, Card terminal (Visa and Mastercard), Bank account and E-wallet.
 - **FR-C7** *(Should)* **Day close.** At the end of the day the clerk counts the cash in each currency. The app shows
   the expected amount, the counted amount and the difference, and keeps them in the day close report with the
   day's totals by payment method. A difference over a set amount needs approval.
@@ -241,8 +247,9 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   shoes, one size; the scales can be edited) and the colours, and the app makes every combination. Each variant
   has:
   - an SKU: product code + size + colour
-  - a barcode: the supplier's, or an in-store EAN-13 that the app makes (EAN prefixes 200–299 are kept for in-store
-    use)
+  - a barcode. Each new variant gets an in-store EAN-13 at once, so every item can be scanned (EAN prefixes 200–299
+    are kept for in-store use). The supplier's barcode replaces it if it has one. A 12- or 13-digit code must have
+    the right check digit, which catches typing mistakes.
   - *(Should)* its own selling price or cost price where it differs from the product's, and its own reorder level.
 - **FR-G3** **Prices** (D1), as in Shopify and most POS systems:
   - **cost price**: what we pay the supplier (the "offered price" of the request). It is the expected cost until
@@ -334,9 +341,12 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   the sizes that people of similar height and weight bought in that category and brand, and didn't return as
   "wrong size". It needs no extra typing: it uses the height and weight that FR-K2 already requires, and gets
   better over time.
-- **FR-K5** **Privacy.** Photos and body measurements are personal data. The customer form has a "customer agreed"
-  tick box for the photo. On request, the Admin can erase a customer's personal data: their past sales stay in the
-  statistics without the name, photo or contact details.
+- **FR-K5** **Privacy.** Photos and body measurements are personal data.
+  - The customer form has a "customer agreed" tick box, which must be ticked before a photo is added. Unticking it
+    deletes the photo.
+  - The audit log records which fields of a customer changed, never their values, so it holds no personal data.
+  - On request, the Admin can erase a customer's personal data: the name, contacts, photo, measurements and notes.
+    Their past sales stay in the statistics without them.
 - **FR-K6** *(Could)* A list of this month's birthdays, and a store-credit balance (FR-S14).
 
 ## 9. Sales
@@ -394,7 +404,8 @@ doesn't connect to the e-shops' systems: their orders are typed in.
   2. *(Should)* the rule for the product's category on that e-shop
   3. the e-shop's default.
 
-  *(Should)* An e-shop can also have a fixed fee per order, on top.
+  *(Should)* An e-shop can also have a fixed fee per order, on top. Fixed amounts are in the home currency, like the
+  prices they are taken from.
 - **FR-E3** **Orders.** An e-shop order is entered as a delivery sale (9.2) on that e-shop's channel, with the
   e-shop's order number. It is paid to the e-shop, so the clerk enters no payment. Stock leaves when it is saved.
   The e-shop can't see our stock, so the sale screen warns when an item is low, and the clerk tells the e-shop when
@@ -491,7 +502,7 @@ Reports are for the Admin only. Every report:
   Split by channel (store, delivery, each e-shop) and by owner (our goods, consigned goods).
 - **FR-R2 Profit** (the "benefit" of the request):
 
-  ```
+  ```text
     net sales
     - cost of goods sold (average cost; for consigned items, what the consignor gets)
     - e-shop commissions and fees
@@ -537,7 +548,7 @@ Reports are for the Admin only. Every report:
 - **FR-R16 Expenses** (the "consuming" of the request) by category and period, and as a % of sales.
 - **FR-R17 Assets** (the "asset statistics" of the request), at a date and as a monthly trend:
 
-  ```
+  ```text
     cash in each currency (at that date's rate) + card, bank and e-wallet balances
     + our stock, at cost
     + what e-shops owe us                       + COD cash still held by couriers
@@ -637,7 +648,7 @@ that each runs on Node 18.20.
 
 ### Layers
 
-```
+```text
   Browser (React)          screens and forms; no business rules except the shared money helper
        |  JSON over HTTP, and Server-Sent Events
        v
@@ -655,7 +666,7 @@ that each runs on Node 18.20.
 
 ### Repository layout
 
-```
+```text
 sales-manager/
   package.json             npm workspaces
   packages/shared/         money and rate helpers, zod schemas, roles and permissions, types
@@ -668,7 +679,7 @@ sales-manager/
 
 ### Data model (main tables)
 
-```
+```text
   users, sessions, devices, approvals, audit_log, settings
   lists: categories, brands, size_scales, colours, reasons
   currencies --< exchange_rates

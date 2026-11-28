@@ -80,3 +80,39 @@ export function groupCode(code: string, size = 5): string {
   for (let i = 0; i < code.length; i += size) groups.push(code.slice(i, i + size));
   return groups.join('-');
 }
+
+// ---- Barcodes (FR-G2) ----
+
+/** The GS1 check digit for the digits before it (EAN-8, UPC-A, EAN-13 or GTIN-14 without its last digit). */
+export function gtinCheckDigit(body: string): string {
+  if (!/^\d+$/.test(body)) throw new Error('A barcode body must be digits');
+  let sum = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    // Weights are 3, 1, 3, 1, ... counted from the right-hand end of the body.
+    const weight = (body.length - i) % 2 === 1 ? 3 : 1;
+    sum += weight * Number(body.charAt(i));
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
+const GTIN_LENGTHS = new Set([8, 12, 13, 14]);
+
+/**
+ * True if `code` can be stored as a barcode: 4 to 32 letters, digits, dots or dashes (what a scanner types). A code
+ * of 8, 12, 13 or 14 digits is an EAN or UPC number, so its check digit must be right; that catches typing mistakes.
+ */
+export function isValidBarcode(code: string): boolean {
+  if (!/^[0-9A-Za-z.-]{4,32}$/.test(code)) return false;
+  if (/^\d+$/.test(code) && GTIN_LENGTHS.has(code.length)) return gtinCheckDigit(code.slice(0, -1)) === code.slice(-1);
+  return true;
+}
+
+/**
+ * The in-store EAN-13 for `sequence`: "2", the sequence in 11 digits, then the check digit. GS1 keeps prefixes 200 to
+ * 299 for numbers a store makes for itself, so these never clash with a manufacturer's barcode.
+ */
+export function inStoreEan13(sequence: number): string {
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > 99_999_999_999) throw new Error('Barcode sequence out of range');
+  const body = `2${String(sequence).padStart(11, '0')}`;
+  return body + gtinCheckDigit(body);
+}

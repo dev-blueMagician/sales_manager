@@ -4,7 +4,13 @@ Status: **confirmed**, 2026-11-27, together with [REQUIREMENTS.md](REQUIREMENTS.
 settle use common-practice defaults (REQUIREMENTS.md section 18, D1–D10), which can be changed after the pilot.
 Building started on 2026-11-27.
 
-**Progress:** Phase 0 and Phase 1 done on 2026-11-27 (72 unit and API tests and a browser test pass). Next: Phase 2.
+**Progress:**
+
+- Phase 0 and Phase 1 were done on 2026-11-27.
+- Phase 2 was done on 2026-11-28, except the *(Should)* import from Excel or CSV, which moves to Phase 3 with the
+  opening stock it also needs.
+- 109 unit and API tests and 2 browser tests pass.
+- Next: Phase 3.
 
 ## 1. Approach
 

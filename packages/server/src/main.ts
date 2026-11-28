@@ -9,6 +9,7 @@ import { loadConfig } from './config';
 import { openDatabase } from './db/database';
 import { EventHub } from './events';
 import { isPrivateAddress } from './http/security';
+import { ImageStore } from './services/images';
 import { LicenceService } from './services/licence';
 
 const config = loadConfig();
@@ -19,7 +20,8 @@ const publicKey = builtInPublicKey();
 if (!publicKey) console.warn('This build has no vendor public key, so no licence key will be accepted.');
 const licence = new LicenceService({ dataDir: config.dataDir, publicKey, machineCode: currentMachineCode, clock: systemClock });
 const events = new EventHub();
-const app = createApp({ db, licence, clock: systemClock, events, webDir: config.webDir });
+const images = new ImageStore(join(config.dataDir, 'images'));
+const app = createApp({ db, licence, clock: systemClock, events, images, webDir: config.webDir });
 
 const server = app.listen(config.port, config.host, () => {
   const lan = Object.values(networkInterfaces())

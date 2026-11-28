@@ -9,6 +9,8 @@ void i18n.use(initReactI18next).init({
   fallbackLng: 'en',
   interpolation: { escapeValue: false },
   returnNull: false,
+  // i18next 25 prints an advert in the browser console unless told not to.
+  showSupportNotice: false,
 });
 
 export default i18n;

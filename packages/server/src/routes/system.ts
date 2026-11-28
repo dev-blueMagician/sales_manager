@@ -2,11 +2,13 @@
 import { Router } from 'express';
 import { activateSchema, firstRunSchema, type StatusResponse } from '@sm/shared';
 import { isoUtc } from '../clock';
+import { DEFAULT_PAYMENT_METHODS } from '../db/migrations';
 import { ApiError, forbidden, parseInput } from '../errors';
 import { actorOf, guard } from '../http/context';
 import type { AppDeps } from '../http/deps';
 import { NO_ACTOR, writeAudit } from '../services/audit';
 import { hashSecret } from '../services/passwords';
+import { homeCurrency } from '../services/money';
 import { getStoreSettings, setSetting } from '../services/settings';
 import { countUsers, insertUser, toSessionUser } from '../services/users';
 
@@ -28,6 +30,7 @@ export function systemRoutes(deps: AppDeps): Router {
           ? { user: toSessionUser(user), locked: session.locked === 1, mustChangePassword: user.must_change_password === 1 }
           : null,
       idleLockMinutes: settings.idleLockMinutes,
+      homeCurrency: licence.licensed ? homeCurrency(db) : null,
     };
     res.json(body);
   });
@@ -65,6 +68,7 @@ export function systemRoutes(deps: AppDeps): Router {
         decimals,
         isoUtc(clock.now()),
       );
+      db.exec(DEFAULT_PAYMENT_METHODS);
       setSetting(db, 'store_name', input.storeName);
       const adminId = insertUser(
         db,

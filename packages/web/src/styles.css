@@ -55,3 +55,77 @@ body {
   padding: 24px;
   overflow: auto;
 }
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  vertical-align: middle;
+}
+
+.input-affix {
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.webcam-video {
+  width: 100%;
+  max-height: 60vh;
+  background: #000;
+  border-radius: 6px;
+}
+
+.photo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.photo-tile .ant-image-img {
+  border-radius: 6px;
+  border: 1px solid #f0f0f0;
+}
+
+.danger-zone {
+  margin-top: 32px;
+  padding: 16px;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  background: #fff2f0;
+}
+
+/* A subcategory under its parent. */
+.sub-item {
+  padding-left: 24px;
+}
+
+/* A corner drawn with borders, so screen readers don't read it as part of the name. */
+.sub-item::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 8px 4px 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.25);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+/* Codes are kept in capitals; the hint in an empty field is not. */
+.code-input {
+  text-transform: uppercase;
+}
+
+.code-input::placeholder {
+  text-transform: none;
+}

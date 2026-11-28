@@ -15,10 +15,20 @@ a reference only; no code is shared.
 - 2026-11-27: requirements confirmed (with defaults the client may change later). Phase 0 (setup) and Phase 1
   (foundation) done: licence and SMKeygen, first run, accounts and roles, devices and seats, sessions, idle lock,
   Admin PIN, vendor password reset, audit log, store settings, live events, and the web app shell with those pages.
-  72 unit and API tests and 1 browser test pass. ESLint isn't set up yet; `tsc` runs strict.
-- Next: Phase 2 (master data: currencies and rates, payment methods, lists, products and variants, suppliers,
-  customers, couriers, e-shops).
-- Nothing has been committed yet; ask before committing.
+  Committed as the first commit.
+- 2026-11-28: Phase 2 (master data) done:
+  - currencies and rates by day
+  - payment methods paying into money accounts, with opening balances
+  - lists: categories (two levels), brands, size scales, colours, reasons, expense categories
+  - products with size and colour variants, SKUs, in-store EAN-13 barcodes, photos and the price history
+  - suppliers and consignors, couriers, e-shops with commission rules (product, category, default)
+  - customers with measurements, photo consent and erasing
+
+  Not done: the *(Should)* Excel/CSV import, moved to Phase 3. 109 unit and API tests and 2 browser tests pass.
+  ESLint isn't set up yet; `tsc` runs strict.
+- Next: Phase 3 (stock ledger, locations, average cost, purchases on credit, supplier payments and returns, damaged
+  goods, stock counts).
+- Commit only when the user asks.
 
 ## Toolchain
 
@@ -38,15 +48,19 @@ a reference only; no code is shared.
   - `npm run keygen -- <command>` (SMKeygen; see `SMKeygen/README.md`)
 - The folder name has a space. Nothing has tripped over it so far.
 - Foreground `sleep` isn't available in the Bash tool; to wait for a server, use `curl --retry-connrefused`.
+- In the Bash tool, a heredoc with an apostrophe in it fails even when quoted (<<'EOF'); write such files with the
+  Write tool instead.
+- Development data is in dot folders (`.data`, `.data-e2e`), and the API tests put theirs in one too: Express's
+  `res.sendFile` refuses dot folders unless given `dotfiles: 'allow'`.
 
 ## Layout
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, roles and permissions, zod schemas, API types. Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`, and `catalogue.ts` for master data with the commission and margin rules), API types. Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
 | `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `pages/`, `locales/en.json` |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input), `pages/`, `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
@@ -56,9 +70,16 @@ a reference only; no code is shared.
 - Money, rates and quantities are integers; conversions go through `packages/shared/src/money.ts` (NFR-3).
 - Every rule is enforced on the server; the browser only hides what a role can't do. Input is validated with the
   shared zod schemas. Every change of more than one step is one database transaction.
-- Migrations in `packages/server/src/db/migrations.ts` are append-only once shipped. Tables are STRICT.
+- Migrations in `packages/server/src/db/migrations.ts` are append-only once shipped. Tables are STRICT. Starting
+  lists are seeded by migrations; `DEFAULT_PAYMENT_METHODS` runs in migration 2 and again at the first run.
+- Nothing that has been used is deleted (FR-B4): deletes go through `removeUnused` (`services/records.ts`), where
+  the foreign keys decide what counts as used, so later tables that refer to a record protect it automatically.
+- The audit log is kept for good, so it never holds customers' personal data: only which fields changed.
+- Live updates: a change broadcasts `data.changed` with its topics; each topic is the first part of the browser's
+  query keys (`web/src/data.ts`).
 - All screen text goes through i18next (`packages/web/src/locales/en.json`). Every antd `Form` has a unique `name`,
-  so field ids don't collide between forms on one page.
+  so field ids don't collide between forms on one page. In browser tests, a button's name includes its icon
+  ("plus Add"), and a Select showing a value needs `click({ force: true })`.
 - The app makes no internet calls. The real vendor private key is never committed; replace the mock pair
   (`packages/licence/src/vendorPublicKey.ts`) before the app goes to a store.
 - Each phase ends with its tests passing; commit only when the user asks.
