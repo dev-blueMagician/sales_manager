@@ -10,6 +10,7 @@ import {
   DesktopOutlined,
   DollarOutlined,
   ExceptionOutlined,
+  ExperimentOutlined,
   ExportOutlined,
   FundOutlined,
   FileAddOutlined,
@@ -29,6 +30,7 @@ import {
   ShoppingCartOutlined,
   WalletOutlined,
   AccountBookOutlined,
+  SaveOutlined,
   SettingOutlined,
   SolutionOutlined,
   ShopOutlined,
@@ -57,6 +59,8 @@ import { CurrenciesPage } from './pages/settings/CurrenciesPage';
 import { ListsPage } from './pages/settings/ListsPage';
 import { MoneyAccountsPage, PaymentMethodsPage } from './pages/settings/PaymentsPage';
 import { AuditPage } from './pages/settings/AuditPage';
+import { BackupsPage } from './pages/settings/BackupsPage';
+import { TrainingPage } from './pages/settings/TrainingPage';
 import { DevicesPage } from './pages/settings/DevicesPage';
 import { LicencePage } from './pages/settings/LicencePage';
 import { StorePage } from './pages/settings/StorePage';
@@ -187,6 +191,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
               { key: '/settings/couriers', icon: <CarOutlined />, label: t('shell.couriers') },
               { key: '/settings/users', icon: <TeamOutlined />, label: t('shell.accounts') },
               { key: '/settings/devices', icon: <DesktopOutlined />, label: t('shell.devices') },
+              { key: '/settings/backups', icon: <SaveOutlined />, label: t('shell.backups') },
+              ...(status.training ? [] : [{ key: '/settings/training', icon: <ExperimentOutlined />, label: t('shell.training') }]),
               { key: '/settings/licence', icon: <KeyOutlined />, label: t('shell.licence') },
               { key: '/settings/audit', icon: <AuditOutlined />, label: t('shell.audit') },
             ],
@@ -290,6 +296,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
                 <Route path="/settings/couriers" element={<CouriersPage />} />
                 <Route path="/settings/users" element={<UsersPage status={status} />} />
                 <Route path="/settings/devices" element={<DevicesPage />} />
+                <Route path="/settings/backups" element={<BackupsPage />} />
+                <Route path="/settings/training" element={<TrainingPage />} />
                 <Route path="/settings/licence" element={<LicencePage status={status} />} />
                 <Route path="/settings/audit" element={<AuditPage />} />
               </>

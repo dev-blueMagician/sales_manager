@@ -3,6 +3,7 @@
  * shape every report comes back in, so one screen can show any of them as a table or a chart and export it.
  */
 import { z } from 'zod';
+import type { BackupStatus } from './backups';
 import { dateSchema } from './catalogue';
 
 // ---- Periods ----
@@ -209,6 +210,8 @@ export interface Dashboard {
   payablesDue: { count: number; overdue: number };
   oldRates: Array<{ code: string; rateDate: string | null }>;
   slowMovers: Array<{ productId: number; title: string; onHand: number; lastSold: string | null }>;
+  /** The backups (FR-B1, FR-B2), so a failed or old one shows on the dashboard. */
+  backups: BackupStatus | null;
 }
 
 /** The size advisor (FR-K4): the sizes that people of a similar height and weight kept, in that category and brand. */

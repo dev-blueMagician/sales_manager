@@ -28,6 +28,8 @@ export type ApiErrorCode =
   | 'NETWORK_NOT_ALLOWED'
   | 'APPROVAL_REQUIRED'
   | 'WRONG_PIN'
+  | 'BACKUP_REJECTED'
+  | 'RESTORING'
   | 'INTERNAL';
 
 export interface LicenceInfo {
@@ -62,6 +64,8 @@ export interface StatusResponse {
   idleLockMinutes: number;
   /** The home currency, once the first run is done. */
   homeCurrency: CurrencyRef | null;
+  /** True in the training copy, which holds example data (FR-B5). */
+  training: boolean;
 }
 
 export interface UserSummary extends SessionUser {
@@ -115,7 +119,7 @@ export type ServerEvent =
   | { type: 'approval.requested'; id: number; summary: string; requestedBy: string }
   /** To the User who asked. */
   | { type: 'approval.decided'; id: number; approved: boolean }
-  | { type: 'session.ended'; reason: 'signed_out' | 'device_removed' | 'user_changed' | 'password_changed' };
+  | { type: 'session.ended'; reason: 'signed_out' | 'device_removed' | 'user_changed' | 'password_changed' | 'restored' };
 
 // ---- Master data (Phase 2) ----
 

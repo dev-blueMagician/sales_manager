@@ -55,9 +55,20 @@ a reference only; no code is shared.
   - reports R1 to R18 in one framework (period, grouping, comparison, table or chart, Excel and CSV export,
     printing), statements exported to Excel, the Admin's dashboard, and the size advisor on the sale screen
 
-  210 unit and API tests and 7 browser tests pass. ESLint isn't set up yet; `tsc` runs strict.
+  Committed.
+- 2026-11-29: Phase 7 (packaging and installation) built:
+  - daily backups as one `.smbak` zip each (database and photos), the copy to the Admin's USB drive, restore with
+    the FR-B3 checks into the open database, the Backups page and the dashboard's warnings
+  - the training copy (FR-B5): example trading made through the API, served on the next port
+  - the build chain in `tools/package` (esbuild with the licence code obfuscated, pkg, WinSW, Inno Setup, one
+    installer for both PCs) and the guides in `docs/guides`
+
+  Not built: the *(Should)* HTTPS, the *(Could)* password on USB copies. Left: the vendor's real key pair and the
+  installer built with it (so far only the mock-key installer is built), and the tests on the store's two PCs. 223 unit and API tests and 9 browser tests pass, and the browser tests pass against the
+  packaged exe too. ESLint isn't set up yet; `tsc` runs strict.
 - Still to do: the clerk trial of the sale screen (needs the store), and the worked examples checked by hand with the
-  client. Next: Phase 7 (packaging and installation).
+  client. Next: the installation tests in the store, then Phase 8 (pilot).
+- The repository is on GitHub: https://github.com/dev-blueMagician/sales_manager (branch `main`).
 - Commit only when the user asks.
 
 ## Toolchain
@@ -76,6 +87,16 @@ a reference only; no code is shared.
     `.data-e2e/`; the clerk's PC is a second browser using this PC's LAN address)
   - `npm run build` (web app to `packages/web/dist`, which the server serves when present)
   - `npm run keygen -- <command>` (SMKeygen; see `SMKeygen/README.md`)
+  - `npm run package` (the installer, with the vendor's public key from `Documents\SMKeygen`; `-- --mock` with the
+    mock key, `-- --no-installer` to stop at `build\package\app`); `SM_E2E_EXE=1 npx playwright test` runs the
+    browser tests against that exe. Needs `tools/package/vendor/WinSW-x64.exe` and Inno Setup 6 (in
+    `C:\Users\a\tools\InnoSetup6`, or `ISCC` set). See `tools/package/README.md`.
+  - `SM_GUIDE_SCREENS=1 npx playwright test e2e/foundation.spec.ts e2e/guide-screens.spec.ts` retakes the guides'
+    screenshots from the training copy, after `npm run build`.
+- Packaging tools pinned for Node 18: esbuild 0.25 (as Vite uses), @yao-pkg/pkg 6.13 (6.14+ needs Node 20) and
+  javascript-obfuscator 4.1 (4.2+ needs Node 20). The antivirus on this PC (Tencent PC Manager) quarantined pkg's
+  Node download in `%USERPROFILE%\.pkg-cache`, leaving a `.lnk` to its quarantine, until the user allowed that
+  folder. If a build stops at "Packing" or "Making the installer" again, ask the user; don't work around it.
 - The folder name has a space. Nothing has tripped over it so far.
 - Foreground `sleep` isn't available in the Bash tool; to wait for a server, use `curl --retry-connrefused`.
 - Editing from the shell: backticks inside a double-quoted `node -e "..."` are run by bash, and a replacement string
@@ -91,9 +112,11 @@ a reference only; no code is shared.
 | --- | --- |
 | `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`; `expenses.ts` for money; `reports.ts` for report periods and the shape of every report), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
-| `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5; `money/` and `reports/` for Phase 6), `locales/en.json` |
+| `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/` (`backups.ts` and `zip.ts` for section 13; `training.ts` and `demo.ts` for the training copy), `db/` (migrations), `main.ts` (start-up: a backup before migrating, the backup timers, the training copy) |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5; `money/` and `reports/` for Phase 6; `settings/BackupsPage.tsx` and `settings/TrainingPage.tsx` for Phase 7), `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
+| `tools/package` | The release build (`src/build.ts`), the Inno Setup script, WinSW's configuration, the setup scripts and the icon; `vendor/` (downloaded WinSW) isn't committed. Output in `build/package` |
+| `docs/guides` | The clerk's, the Admin's and the vendor's guides, with screenshots in `images/` |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
 
@@ -143,6 +166,17 @@ a reference only; no code is shared.
   `click()` then `expect(...).toBeChecked()` rather than `check()`. An antd Drawer is a `dialog` too, so find a
   modal by its name (`getByRole('dialog', { name })`) and a drawer's buttons through `.ant-drawer`. Shared helpers
   are in `e2e/helpers.ts`.
-- The app makes no internet calls. The real vendor private key is never committed; replace the mock pair
-  (`packages/licence/src/vendorPublicKey.ts`) before the app goes to a store.
+- The app makes no internet calls. The real vendor private key is never committed. The source keeps the mock public
+  key (`packages/licence/src/vendorPublicKey.ts`; keep its `VENDOR_PUBLIC_KEY` line exactly as it is, since the build
+  replaces it); `npm run package` puts the vendor's real one in and refuses the mock one unless given `--mock`.
+- Backups (section 13): `BackupService` (`services/backups.ts`) runs one backup, copy or restore at a time. What
+  happened is in `backups/state.json`, outside the database, so a restore doesn't undo it. A restore checks a copy,
+  then copies it into the open database with SQLite's backup API (`source.backup(db.name)`), so every route keeps
+  its `db`; while it runs the API answers 503 `RESTORING`. Anything that keeps data must be in `sales.db` or
+  `images/` to be backed up. Tests that restore use `createTestApp({ dbFile: true })` and `t.drives` for USB drives.
+- The training copy (`services/training.ts`) is a second app on port + 1 over `training/sales.db`, with
+  `training: true` in its status. Its data is made by `services/demo.ts` through the HTTP API of an app in the same
+  process, with its own clock: only changes (not GETs) count as activity for the idle lock, and a session lasts 12
+  hours, so the generator keeps the session active and signs in again each day. A new kind of document should be
+  added to the generator, so the training copy and the guides show it.
 - Each phase ends with its tests passing; commit only when the user asks.

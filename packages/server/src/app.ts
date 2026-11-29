@@ -9,6 +9,8 @@ import { activityTracker, deviceContext, licenceGate, sessionContext } from './h
 import type { AppDeps } from './http/deps';
 import { csrfCheck, privateNetworkOnly, securityHeaders } from './http/security';
 import { accountRoutes } from './routes/accounts';
+import { backupRoutes } from './routes/backups';
+import { trainingRoutes } from './routes/training';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { buyingRoutes } from './routes/buying';
@@ -34,6 +36,11 @@ export function createApp(deps: AppDeps): Express {
   app.use(securityHeaders);
 
   const api = express.Router();
+  // While a restore replaces the data (a second or two), nothing else may read or write it.
+  api.use((_req, _res, next) => {
+    if (deps.backups?.restoring) return next(new ApiError(503, 'RESTORING', 'A backup is being restored. Try again in a minute.'));
+    next();
+  });
   // Photos come as JSON with base64 images, already shrunk by the browser (FR-G12), and imports can be long; the rest is small.
   api.use(['/products/:id/photos', '/customers/:id/photo', '/damage-reports/:id/photo', '/import/products'], express.json({ limit: '15mb' }));
   api.use(express.json({ limit: '1mb' }));
@@ -58,6 +65,8 @@ export function createApp(deps: AppDeps): Express {
   api.use(consignmentRoutes(deps));
   api.use(expenseRoutes(deps));
   api.use(reportRoutes(deps));
+  api.use(backupRoutes(deps));
+  api.use(trainingRoutes(deps));
   api.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'There is no such API call.')));
   app.use('/api', api);
 

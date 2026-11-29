@@ -45,7 +45,7 @@ const HELP = `SMKeygen - Sales Manager licence keys (vendor only)
   reset <reset request>      Issue a password reset code.
       --confirmed            Required: you have confirmed who is asking
       --note <text>          Note for the log
-  public-key                 Show the public key line for vendorPublicKey.ts.
+  public-key                 Show the public key that release builds accept keys from.
 
   --dir <folder>             Key folder (default Documents\\SMKeygen)
 
@@ -111,15 +111,15 @@ export async function runKeygen(argv: string[], io: KeygenIo): Promise<number> {
       writeFileSync(join(dir, PRIVATE_KEY_FILE), privateKeyPem, { encoding: 'utf8', flag: 'wx' });
       writeFileSync(join(dir, PUBLIC_KEY_FILE), publicKeyText + '\n', 'utf8');
       io.out(`Key pair created in ${dir}.`);
-      io.out('Put this line in packages/licence/src/vendorPublicKey.ts, then rebuild:');
-      io.out(`export const VENDOR_PUBLIC_KEY = '${publicKeyText}';`);
+      io.out(`Public key: ${publicKeyText}`);
+      io.out(`"npm run package" builds the installer with it, from ${join(dir, PUBLIC_KEY_FILE)}.`);
       io.out('Keep the key file and passphrase safe, with a copy offline. Without them no new keys can be issued.');
       return 0;
     }
     case 'public-key': {
       const file = join(dir, PUBLIC_KEY_FILE);
       if (!existsSync(file)) throw new UsageError(`No public key in ${dir}.`);
-      io.out(`export const VENDOR_PUBLIC_KEY = '${readFileSync(file, 'utf8').trim()}';`);
+      io.out(readFileSync(file, 'utf8').trim());
       return 0;
     }
     case 'issue': {

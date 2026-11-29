@@ -42,6 +42,15 @@ export class EventHub {
     }
   }
 
+  /** Tells every browser that its session has ended, as after a restore, and closes the streams. */
+  endAll(reason: Extract<ServerEvent, { type: 'session.ended' }>['reason']): void {
+    for (const client of this.clients) {
+      client.res.write(`event: message\ndata: ${JSON.stringify({ type: 'session.ended', reason })}\n\n`);
+      client.res.end();
+    }
+    this.clients.clear();
+  }
+
   /** Ends every stream, when the server stops. */
   close(): void {
     for (const client of this.clients) client.res.end();

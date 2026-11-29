@@ -1,4 +1,5 @@
-import { Button, Result, Spin } from 'antd';
+import { Alert, Button, Result, Spin } from 'antd';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { refreshStatus, useStatus } from './api';
 import { AppShell } from './AppShell';
@@ -15,6 +16,19 @@ import { useIdleLock } from './useIdleLock';
  * device registration, password change, then the app (with the lock screen over it when locked).
  */
 export function App() {
+  const { t } = useTranslation();
+  const { data: status } = useStatus();
+  const page = <Gate />;
+  if (!status?.training) return page;
+  return (
+    <>
+      <Alert banner className="training-banner" type="warning" message={t('training.banner')} style={{ textAlign: 'center', fontWeight: 600 }} />
+      {page}
+    </>
+  );
+}
+
+function Gate(): ReactNode {
   const { t } = useTranslation();
   const { data: status, error, isLoading } = useStatus();
   const session = status?.session ?? null;

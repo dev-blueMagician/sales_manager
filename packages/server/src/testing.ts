@@ -9,6 +9,7 @@ import { createApp } from './app';
 import { openDatabase, type Db } from './db/database';
 import { EventHub } from './events';
 import { REQUEST_HEADER } from './http/security';
+import { BackupService } from './services/backups';
 import { ImageStore } from './services/images';
 import { LicenceService } from './services/licence';
 import { setPasswordCostForTests } from './services/passwords';
@@ -35,6 +36,9 @@ export interface TestApp {
   privateKey: KeyObject;
   events: EventHub;
   dataDir: string;
+  backups: BackupService;
+  /** Folders that stand for the drives plugged into the main PC (FR-B2). */
+  drives: string[];
   /** A browser on the main PC. */
   mainPc(): Browser;
   /** A browser on another PC on the store network. */
@@ -54,23 +58,37 @@ function browser(app: TestApp['app'], lan: boolean) {
     put: (url: string, body: object = {}) => headers(agent.put(url).set(REQUEST_HEADER, '1').send(body)),
     patch: (url: string, body: object = {}) => headers(agent.patch(url).set(REQUEST_HEADER, '1').send(body)),
     delete: (url: string) => headers(agent.delete(url).set(REQUEST_HEADER, '1')),
+    /** A POST of a file's bytes, as the browser sends a backup to restore. */
+    upload: (url: string, bytes: Buffer) => headers(agent.post(url).set(REQUEST_HEADER, '1').set('Content-Type', 'application/octet-stream').send(bytes)),
     /** A POST without the cross-site protection header. */
     rawPost: (url: string, body: object = {}) => headers(agent.post(url).send(body)),
   };
 }
 
-export function createTestApp(): TestApp {
+export function createTestApp(options: { dbFile?: boolean } = {}): TestApp {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   // Inside a dot folder, like the development data in .data, so code that skips dot folders shows up in tests.
   const tempDir = mkdtempSync(join(tmpdir(), 'sales-test-'));
   const dataDir = join(tempDir, '.data');
   mkdirSync(dataDir);
-  const db = openDatabase(':memory:');
+  // A restore needs the database in a file; other tests keep it in memory.
+  const db = openDatabase(options.dbFile ? join(dataDir, 'sales.db') : ':memory:');
   const clock = new FakeClock();
   const licence = new LicenceService({ dataDir, publicKey, machineCode: () => TEST_MACHINE_CODE, clock });
   const events = new EventHub();
   const images = new ImageStore(join(dataDir, 'images'));
-  const app = createApp({ db, licence, clock, events, images, webDir: null, isLoopback: (req) => req.get('x-test-lan') !== '1' });
+  const drives: string[] = [];
+  const backups = new BackupService({
+    db,
+    dataDir,
+    imagesDir: join(dataDir, 'images'),
+    clock,
+    events,
+    listDrives: async () => drives.map((root) => ({ root, label: 'TEST', removable: true, freeBytes: 1e9, totalBytes: 2e9 })),
+    driveRoots: () => drives,
+    log: () => undefined,
+  });
+  const app = createApp({ db, licence, clock, events, images, backups, webDir: null, isLoopback: (req) => req.get('x-test-lan') !== '1' });
   const issueKey: TestApp['issueKey'] = (options = {}) =>
     issueLicence(privateKey, {
       machineCode: options.machineCode ?? TEST_MACHINE_CODE,
@@ -87,6 +105,8 @@ export function createTestApp(): TestApp {
     privateKey,
     events,
     dataDir,
+    backups,
+    drives,
     mainPc: () => browser(app, false),
     lanPc: () => browser(app, true),
     issueKey,

@@ -76,6 +76,11 @@ function DashboardCards() {
   const change = data.month.lastMonth ? Math.round(((data.month.net - data.month.lastMonth) * 1_000) / Math.abs(data.month.lastMonth)) / 10 : null;
   const mixTotal = data.paymentMix.reduce((sum, row) => sum + row.amount, 0);
   const watch: Array<{ key: string; text: string; to: string; tone?: 'warning' | 'danger' }> = [];
+  const backups = data.backups;
+  if (backups?.failure) watch.push({ key: 'backup-failed', text: t('dashboard.backupFailed', { when: dayjs(backups.failure.at).format('YYYY-MM-DD HH:mm'), message: backups.failure.message }), to: '/settings/backups', tone: 'danger' });
+  else if (backups?.overdue) watch.push({ key: 'backup-old', text: backups.last ? t('dashboard.backupOld', { date: dayjs(backups.last.madeAt).format('YYYY-MM-DD') }) : t('dashboard.noBackup'), to: '/settings/backups', tone: 'danger' });
+  if (backups && !backups.drive) watch.push({ key: 'backup-drive', text: t('dashboard.noBackupDrive'), to: '/settings/backups', tone: 'warning' });
+  else if (backups?.copyOverdue) watch.push({ key: 'backup-copy', text: backups.lastCopy ? t('dashboard.copyOld', { drive: backups.drive!.label, date: dayjs(backups.lastCopy.at).format('YYYY-MM-DD') }) : t('dashboard.noCopy', { drive: backups.drive!.label }), to: '/settings/backups', tone: 'warning' });
   if (data.approvalsPending) watch.push({ key: 'approvals', text: t('dashboard.approvals', { count: data.approvalsPending }), to: '/', tone: 'warning' });
   if (data.lowStock) watch.push({ key: 'low', text: t('dashboard.lowStock', { count: data.lowStock }), to: '/stock' });
   if (data.deliveries.waiting || data.deliveries.out) watch.push({ key: 'deliveries', text: t('dashboard.deliveries', { waiting: data.deliveries.waiting, out: data.deliveries.out }), to: '/deliveries' });

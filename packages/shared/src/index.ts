@@ -13,3 +13,4 @@ export * from './consignment';
 export * from './partnersApi';
 export * from './expenses';
 export * from './reports';
+export * from './backups';

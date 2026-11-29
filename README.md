@@ -8,6 +8,7 @@ to one PC by a key from the vendor.
 - What it does, and why: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 - Phases and schedule: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - Trade terms: [docs/GLOSSARY.md](docs/GLOSSARY.md)
+- Guides: [the clerk](docs/guides/clerk-guide.md), [the Admin](docs/guides/admin-guide.md) and [the vendor](docs/guides/vendor-guide.md)
 
 ## Development
 
@@ -34,8 +35,13 @@ npm run typecheck
 npm run e2e            # build, then browser tests in Edge
 ```
 
-## Before giving it to a store
+## Building the installer
+
+```sh
+npm run package        # build\package\SalesManager-Setup-<version>.exe
+```
 
 `packages/licence/src/vendorPublicKey.ts` holds the public half of a **mock** key pair whose private key and
-passphrase are in this repository. Create a real key pair with `npm run keygen -- init` (kept outside the repository),
-put its public key line in that file, and rebuild.
+passphrase are in this repository. The installer is built with the vendor's real public key instead, from
+`Documents\SMKeygen` (made once with `npm run keygen -- init`, and kept outside the repository). The
+[vendor's guide](docs/guides/vendor-guide.md) has the whole procedure.

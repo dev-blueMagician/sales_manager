@@ -1,0 +1,23 @@
+<!--
+  The Windows service that runs SalesManager.exe on the main PC (FR-D1), for WinSW 2.12 (SalesManagerService.exe).
+  It starts with Windows before anyone signs in, and restarts the server if it stops. setup-main-pc.ps1 sets the port.
+-->
+<service>
+  <id>SalesManager</id>
+  <name>Sales Manager</name>
+  <description>Sales Manager server: the store's sales and back office. The clerk's PC connects to it over the store network.</description>
+  <executable>%BASE%\SalesManager.exe</executable>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>15 sec</stoptimeout>
+  <env name="SALES_PORT" value="5180"/>
+  <logpath>%ProgramData%\SalesManager\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

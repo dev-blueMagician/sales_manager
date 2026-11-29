@@ -1,7 +1,7 @@
 /** Live updates from the server (FR-D5): each event marks the matching data as out of date, so it reloads. */
 import { useEffect } from 'react';
 import type { ServerEvent } from '@sm/shared';
-import { queryClient } from './api';
+import { noteRestored, queryClient } from './api';
 
 const KEYS: Record<ServerEvent['type'], string[][]> = {
   'users.changed': [['users']],
@@ -32,7 +32,11 @@ export function useServerEvents(sessionKey: string | null): void {
         // Reports and the dashboard read everything, so any change brings them up to date.
         void queryClient.invalidateQueries({ queryKey: ['reports'] });
       }
-      if (event.type === 'session.ended') source.close();
+      if (event.type === 'session.ended') {
+        source.close();
+        if (event.reason === 'restored') noteRestored();
+        void queryClient.invalidateQueries({ queryKey: ['status'] });
+      }
     };
     return () => source.close();
   }, [sessionKey]);

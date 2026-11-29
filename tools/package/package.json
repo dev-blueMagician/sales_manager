@@ -1,0 +1,15 @@
+{
+  "name": "@sm/package",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Builds SalesManager.exe and the installer (Phase 7); never shipped",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "6.13.1",
+    "esbuild": "0.25.12",
+    "javascript-obfuscator": "4.1.1"
+  }
+}

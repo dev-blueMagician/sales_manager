@@ -21,10 +21,23 @@ Building started on 2026-11-27.
   size advisor, size reports, sell-through and ageing, and the *(Could)* report by clerk. The statements export to
   Excel too. In the tests, every report's totals agree with the ledgers and the money accounts, and every report
   over three years of generated trading (about 33,000 sales) opens in well under 3 seconds.
-- 210 unit and API tests and 7 browser tests pass.
+- Phase 7 was built on 2026-11-29, except what needs the store or the vendor:
+  - Built: the daily backups with the *(Should)* copy to a USB drive, restore with every check, the *(Should)*
+    training copy with four months of example data, the build chain (one `SalesManager.exe` with the licence code
+    obfuscated, WinSW and the Inno Setup installer for both PCs, with the firewall, power and Windows Update
+    settings and the kiosk-printing shortcut), and the guides for the clerk, the Admin and the vendor, with
+    screenshots taken from the training copy. All 9 browser tests also pass against the packaged
+    `SalesManager.exe`.
+  - Not built: the *(Should)* HTTPS certificate, so the clerk's PC chooses photos from a file; the *(Could)*
+    password on the USB copies.
+  - Left for the vendor: creating the real key pair (`npm run keygen -- init`, with the vendor's own passphrase),
+    then building the installer with it. Until then, the installer is built with the mock key, for trying only.
+  - Left for the store: issuing keys for its PCs, and the tests on two real PCs (restarting the main PC, losing the
+    network, moving to a new main PC).
+- 223 unit and API tests and 9 browser tests pass.
 - Still to do: the clerk trial of the sale screen (it needs the store), and checking the worked examples by hand with
   the client.
-- Next: Phase 7.
+- Next: the installation tests on the store's PCs, then Phase 8, the pilot.
 
 ## 1. Approach
 

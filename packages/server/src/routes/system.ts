@@ -31,6 +31,7 @@ export function systemRoutes(deps: AppDeps): Router {
           : null,
       idleLockMinutes: settings.idleLockMinutes,
       homeCurrency: licence.licensed ? homeCurrency(db) : null,
+      training: deps.training === true,
     };
     res.json(body);
   });

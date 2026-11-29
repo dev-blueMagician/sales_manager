@@ -25,11 +25,15 @@ project can be activated from the repository alone.
 
 Commit `issued_keys.csv` so the log stays complete. `.gitignore` lets key files and logs through only in this folder.
 
-**Anyone who can read this repository can issue keys that builds with this public key accept.** Before the app goes
-to any store:
+## The real key pair
 
-1. Run `npm run keygen -- init` with a long, secret passphrase. It saves the real key pair in `Documents\SMKeygen`,
-   outside the repository. Keep it there, with a copy offline.
-2. Put the public key line it prints into `packages/licence/src/vendorPublicKey.ts`, rebuild and run the tests.
+**Anyone who can read this repository can issue keys that the mock public key accepts.** So a store never gets a
+build with it:
 
-Keys issued with the mock pair then stop working.
+- The real pair is made once with `npm run keygen -- init` and kept in `Documents\SMKeygen`, outside the repository,
+  with a copy offline.
+- `npm run package` builds the installer with the real public key from that folder, in place of the mock one; the
+  source keeps the mock key, so development and tests still work. A build with the mock key must be asked for
+  (`--mock`), and its installer's name ends in `MOCK-KEY`.
+
+See the [vendor's guide](../docs/guides/vendor-guide.md).

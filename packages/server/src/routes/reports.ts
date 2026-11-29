@@ -12,7 +12,7 @@ export function reportRoutes(deps: AppDeps): Router {
   const router = Router();
 
   router.get('/dashboard', guard('reports.view'), (_req, res) => {
-    res.json(dashboard(db, clock));
+    res.json({ ...dashboard(db, clock), backups: deps.backups?.status() ?? null });
   });
 
   router.get('/reports/:key', guard('reports.view'), (req, res) => {

@@ -67,13 +67,19 @@ Section 16 lists what is taken from them.
 
 - **FR-D1** The **Admin's PC** is the **main PC** (Q1). It runs the app as a Windows service that starts with
   Windows, before anyone signs in, and restarts itself if it stops. All data is kept on it.
+  - The service is WinSW running `SalesManager.exe` as "Sales Manager"; it restarts the server 5, 10 and 30 seconds
+    after a failure, and its logs are in the data folder's `logs`.
 - **FR-D2** The **clerk's PC** uses only a browser, opened at the main PC's address. No data is stored on it: the
   browser keeps only its device cookie (FR-L4). A desktop shortcut opens the address.
+  - One installer serves both PCs: on the clerk's PC it asks for the main PC's address and makes only the shortcut.
+    The shortcuts on both PCs open Edge as an app window with kiosk printing (FR-S7), in a browser profile of their
+    own, so the printing setting applies even when Edge is already open for other things.
 - **FR-D3** Either PC can be used by the Admin or the User. What can be done depends on who signs in, not on the PC.
 - **FR-D4** **The main PC must be on whenever the store is selling.** If it is off, the clerk's PC can't work, and
   there is no offline mode (Q1). So the installer sets the main PC never to sleep while plugged in, and sets Windows
   Update's active hours to the store's opening hours, so it doesn't restart during them. A UPS, and the BIOS setting
   "power on after power loss", are recommended. Backups (section 13) and FR-L7 cover a main PC that breaks.
+  - The installer asks for the opening hours. Windows allows at most 18 active hours, so a longer day is cut to 18.
 - **FR-D5** **Live updates.** A record saved on one PC shows on the other within 2 seconds: the dashboard, stock
   levels, deliveries and approval requests update without reloading (Server-Sent Events).
 - **FR-D6** **Two people at once.** Stock is checked inside the transaction that saves a sale, so two sales can't
@@ -82,10 +88,15 @@ Section 16 lists what is taken from them.
 - **FR-D7** The server listens only on the local network. The installer adds a Windows firewall rule for its port
   (5180 by default, configurable) on private networks only. Settings shows the addresses the clerk's PC can use. The
   main PC should have a fixed IP address on the router; otherwise its PC name is used.
+  - The rule is for `SalesManager.exe` only, and also opens the next port, for the training copy (FR-B5).
+  - If the network is public, Windows lets no other PC in. The installer can make it private, when the Admin ticks
+    that it is the store's own network.
 - **FR-D8** *(Should)* **HTTPS on the store network.** The installer makes a certificate for the main PC, and the
   clerk's PC is set once to trust it (a one-time step the Admin does in Windows). The clerk's browser can then use a
   webcam for customer and product photos (browsers allow cameras only on HTTPS or on the PC itself), and passwords
   are encrypted over Wi-Fi. Without it, the app works over plain HTTP and photos are chosen from a file.
+  - Not built in the first version: the app runs over plain HTTP. It can be added after the pilot, if the clerk's
+    PC needs its webcam.
 
 ## 3. Licence
 
@@ -130,6 +141,9 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
   - Every key and code it issues is logged in `issued_keys.csv` beside the private key file, which is kept outside
     the repository. As in the Restaurant Manager, a mock development key pair is committed for development only,
     and is replaced with a real one before the app goes to a store.
+  - The repository keeps the mock public key, so development and tests work. The release build puts the vendor's
+    real public key in its place, from the vendor's key folder, and builds with the mock key only when asked to;
+    such an installer's name ends in `MOCK-KEY`.
 - **FR-L7** *(Should)* **Moving to a new PC.** If the main PC breaks or is replaced, the app is installed on the new
   PC, the vendor issues a key for its machine code (SMKeygen's log notes which key it replaces), and the latest
   backup is restored. The clerk's PC never becomes the main PC, because no data may be kept on it.
@@ -138,6 +152,8 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
   being copied to another PC and stops casual tampering. A skilled programmer with enough time could still patch
   it, as with most software. A licence check in a native module, or a USB dongle, can be added later if that
   matters.
+  - esbuild bundles and minifies the server. The licence files are obfuscated as they are bundled (javascript-
+    obfuscator: control flow flattening, dead code, encoded strings), and pkg compiles the bundle to V8 bytecode.
 
 ## 4. Accounts, roles and security
 
@@ -739,18 +755,46 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
 - **FR-B1** A backup of the database and the photos is made automatically every day, using SQLite's online backup
   (safe while the app is in use). The last 30 are kept in the data folder. A failed backup is shown on the Admin's
   dashboard.
+  - A backup is one `.smbak` file: a zip holding `backup.json` (when, which version, what it holds), `sales.db` and
+    the photos. One file is easy to copy, and a restore can't mix parts of two backups.
+  - The daily one is made a minute after the server starts, and at the first check of each new day (every 15
+    minutes). The Admin can also back up at any time. The last 30 daily backups are kept, and 10 made by hand, 10
+    saved before a restore and 5 saved before an update.
+  - The dashboard shows a failed backup with its reason, and warns when there has been none for two days. What
+    happened is kept in `backups\state.json`, outside the database, so a restore doesn't change it.
+  - A new version that changes the database saves a backup before it does.
 - **FR-B2** *(Should)* **A copy off the main PC.** Following the usual 3-2-1 rule (three copies, on two kinds of
   storage, one kept elsewhere), the backup is also copied to a USB drive the Admin has chosen, whenever it is plugged
   in. The dashboard reminds the Admin when the last such copy is more than 7 days old. The clerk's PC is never used
   for backups (Q1). *(Could)* These copies are protected with a password, because they hold customers' personal
   data.
+  - The chosen drive gets a "SalesManager backups" folder with a small marker file, so it is found under any drive
+    letter. The server looks for it every 2 minutes and copies the newest backup it doesn't have; the last 10 are
+    kept on the drive. The dashboard also asks the Admin to choose a drive while none is chosen.
+  - The *(Could)* password is not built in the first version.
 - **FR-B3** **Restore** needs the Admin's password. The file is checked first: it must be a Sales Manager database of
   this version or older, pass SQLite's integrity checks, and have stock equal to its ledger. If any check fails,
   nothing changes. The current data is saved as a backup before the restore.
+  - The file can be one in the data folder, one on the backup drive, or one sent from the browser (from a USB drive
+    in another PC). The checks run on a copy: SQLite's integrity and foreign key checks, the version, and the stock
+    ledger; a backup from an older version is brought up to date on the copy first. The dialog shows what the backup
+    holds (when it was made, the store, the sales, products, customers and photos) before the password is asked.
+  - The restored database is copied into the open one with SQLite's backup API, and the photos folder is swapped,
+    so the service needn't restart. For that second or two, the API answers "being restored". Everyone is then
+    signed out, since the sessions and devices are those of the backup, and the sign-in page says why.
 - **FR-B4** **Nothing that has been used is deleted.** Records are deactivated, voided or reversed. Only drafts can be
   deleted.
 - **FR-B5** *(Should)* **Demo data** for training: a separate demo database with a few months of example sales,
   consignments and deliveries.
+  - The Admin makes the **training copy** in Settings: a separate store, with its own database and photos in the
+    data folder's `training` folder, served by the same server on the next port (5181). Every page there shows a
+    banner saying it is the training copy.
+  - Its four months of example trading are made through the app's own API, as a clerk and the Admin would make them:
+    purchases and supplier payments, sales with customers' heights and weights, discounts, deliveries paid on
+    delivery, e-shop orders and settlements, consigned goods and payouts, returns, damaged goods, expenses, transfers
+    and day closes. So every ledger in it agrees. It uses the real store's name, home currency and price level.
+  - It has its own accounts (`admin` / `training-admin` and `clerk` / `training-clerk`), shown on the page. It can
+    be made again to start over, or removed.
 
 ## 14. Non-functional requirements
 
@@ -794,8 +838,8 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
 | Live updates | Server-Sent Events | Built into browsers; no extra library |
 | Barcodes | JsBarcode | Labels and receipts |
 | Crypto | Node's built-in `crypto` only | Ed25519 for licences, scrypt for passwords, secure random numbers |
-| Packaging | esbuild, then @yao-pkg/pkg | One `SalesManager.exe` with Node 18 inside, plus the SQLite module beside it |
-| Service and installer | WinSW, Inno Setup | Runs the exe as a Windows service; the installer sets up the service, the firewall rule and the shortcuts |
+| Packaging | esbuild 0.25, javascript-obfuscator 4.1, then @yao-pkg/pkg 6.13 | One `SalesManager.exe` with Node 18 inside, plus the SQLite module beside it. The newer pkg and obfuscator releases need Node 20 or 22. |
+| Service and installer | WinSW 2.12, Inno Setup 6 | Runs the exe as a Windows service; the installer sets up the service, the firewall rule, the power settings and the shortcuts |
 | Tests | Vitest, Supertest, Playwright | |
 
 All are free for commercial use (MIT, Apache 2.0 or similar). Exact versions are fixed in Phase 1, after checking
@@ -880,7 +924,8 @@ sales-manager/
 ### Files on the main PC
 
 - Program: `C:\Program Files\SalesManager\`
-- Data: `C:\ProgramData\SalesManager\`, which holds `sales.db`, `licence.key`, `images\`, `backups\` and `logs\`.
+- Data: `C:\ProgramData\SalesManager\`, which holds `sales.db`, `licence.key`, `images\`, `backups\` and `logs\`,
+  and `training\` once the training copy is made (FR-B5). The uninstaller keeps it.
 
 ## 16. Reference apps, and what this plan takes from them
 

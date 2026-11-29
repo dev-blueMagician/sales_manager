@@ -23,7 +23,8 @@ export function isPackaged(): boolean {
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const packaged = isPackaged();
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+  // Packaged, everything is found from the exe; the source files' own location only means something in the repository.
+  const repoRoot = packaged ? '' : resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
   const dataDir =
     env.SALES_DATA_DIR ?? (packaged ? join(env.ProgramData ?? 'C:\\ProgramData', 'SalesManager') : join(repoRoot, '.data'));
   const webDir = env.SALES_WEB_DIR ?? (packaged ? join(dirname(process.execPath), 'web') : join(repoRoot, 'packages', 'web', 'dist'));

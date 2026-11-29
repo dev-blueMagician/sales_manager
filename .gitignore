@@ -19,3 +19,6 @@ playwright-report/
 issued_keys.csv
 !/SMKeygen/
 !/SMKeygen/**
+
+# Downloaded build tools (WinSW): see tools/package/README.md
+tools/package/vendor/

@@ -22,7 +22,7 @@ function netSales(db: Db, from: string, to: string): { count: number; net: numbe
   return { count: sold.count, net: sold.goods - back };
 }
 
-export function dashboard(db: Db, clock: Clock): Dashboard {
+export function dashboard(db: Db, clock: Clock): Omit<Dashboard, 'backups'> {
   const today = localDate(clock.now());
   const monthStart = `${today.slice(0, 7)}-01`;
   const lastMonth = lastMonthToDate(today);

@@ -9,7 +9,8 @@
     "packages/licence",
     "packages/server",
     "packages/web",
-    "tools/keygen"
+    "tools/keygen",
+    "tools/package"
   ],
   "engines": {
     "node": ">=18.20.0 <19"
@@ -23,7 +24,8 @@
     "test:watch": "vitest",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "e2e": "npm run build && playwright test",
-    "keygen": "tsx tools/keygen/src/cli.ts"
+    "keygen": "tsx tools/keygen/src/cli.ts",
+    "package": "tsx tools/package/src/build.ts"
   },
   "devDependencies": {
     "@playwright/test": "~1.61.1",

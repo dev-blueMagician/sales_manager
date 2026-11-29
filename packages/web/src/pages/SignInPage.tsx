@@ -2,7 +2,7 @@ import { Alert, Button, Form, Input, Modal, Space, Steps, Typography } from 'ant
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StatusResponse } from '@sm/shared';
-import { api, ApiError, refreshStatus } from '../api';
+import { api, ApiError, refreshStatus, takeRestoredNote } from '../api';
 import { CenteredCard } from '../components/CenteredCard';
 import { useNotify } from '../notify';
 
@@ -12,6 +12,7 @@ export function SignInPage({ status }: { status: StatusResponse }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [restored] = useState(takeRestoredNote);
 
   async function signIn(values: { username: string; password: string }) {
     setBusy(true);
@@ -31,6 +32,7 @@ export function SignInPage({ status }: { status: StatusResponse }) {
     <CenteredCard title={status.storeName ?? t('signIn.title')}>
       <Form name="signIn" form={form} layout="vertical" onFinish={signIn} requiredMark={false}>
         {problem && <Alert type="error" showIcon message={problem} style={{ marginBottom: 16 }} />}
+        {restored && !problem && <Alert type="info" showIcon message={t('signIn.restored')} style={{ marginBottom: 16 }} />}
         <Form.Item name="username" label={t('signIn.username')} rules={[{ required: true, message: t('common.required') }]}>
           <Input autoFocus autoComplete="username" />
         </Form.Item>

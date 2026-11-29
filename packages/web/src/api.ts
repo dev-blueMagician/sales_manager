@@ -16,12 +16,13 @@ export class ApiError extends Error {
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
+  const file = body instanceof Blob;
   try {
     response = await fetch(`/api${path}`, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-SM-Request': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'X-SM-Request': '1', ...(body === undefined ? {} : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }) },
+      body: body === undefined ? undefined : file ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'OFFLINE', i18n.t('errors.offline'));
@@ -46,6 +47,8 @@ export const api = {
   put: <T = { ok: true }>(path: string, body: unknown) => call<T>('PUT', path, body),
   patch: <T = { ok: true }>(path: string, body: unknown) => call<T>('PATCH', path, body),
   delete: <T = { ok: true }>(path: string) => call<T>('DELETE', path),
+  /** Sends a file's bytes as the body, such as a backup to restore. */
+  upload: <T>(path: string, file: Blob) => call<T>('POST', path, file),
 };
 
 /** Errors that mean the screen itself must change: the gate in App.tsx reads the new status and shows the right page. */
@@ -69,6 +72,31 @@ export const queryClient = new QueryClient({
 
 export function useStatus() {
   return useQuery({ queryKey: ['status'], queryFn: () => api.get<StatusResponse>('/status'), staleTime: 0, refetchInterval: 60_000 });
+}
+
+const RESTORED_KEY = 'sm.restored';
+
+/**
+ * After a restore everyone is signed out and nothing cached is true any more: the sign-in page then says why. Kept in
+ * session storage, so it survives the reload the browser may make.
+ */
+export function noteRestored(): void {
+  try {
+    sessionStorage.setItem(RESTORED_KEY, '1');
+  } catch {
+    // Storage is off; the sign-in page just doesn't explain.
+  }
+  void queryClient.resetQueries();
+}
+
+export function takeRestoredNote(): boolean {
+  try {
+    const noted = sessionStorage.getItem(RESTORED_KEY) === '1';
+    sessionStorage.removeItem(RESTORED_KEY);
+    return noted;
+  } catch {
+    return false;
+  }
 }
 
 export function refreshStatus(): Promise<void> {
