@@ -16,12 +16,15 @@ Building started on 2026-11-27.
   that "Done when" asks for.
 - Phase 5 was done on 2026-11-28, with the *(Should)* category commissions, fee per order, agreement end dates and
   ageing. The tests reproduce the worked examples "Done when" asks for: the percent rule with a discount, the fixed
-  rule, a return after a payout, and an e-shop's commission and settlement. Excel export of the statements comes
-  with the other exports in Phase 6.
-- 177 unit and API tests and 6 browser tests pass.
+  rule, a return after a payout, and an e-shop's commission and settlement.
+- Phase 6 was done on 2026-11-28, with the *(Should)* owner's money, comparison, PDF (printed from the browser),
+  size advisor, size reports, sell-through and ageing, and the *(Could)* report by clerk. The statements export to
+  Excel too. In the tests, every report's totals agree with the ledgers and the money accounts, and every report
+  over three years of generated trading (about 33,000 sales) opens in well under 3 seconds.
+- 210 unit and API tests and 7 browser tests pass.
 - Still to do: the clerk trial of the sale screen (it needs the store), and checking the worked examples by hand with
   the client.
-- Next: Phase 6.
+- Next: Phase 7.
 
 ## 1. Approach
 

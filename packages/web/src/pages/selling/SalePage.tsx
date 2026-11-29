@@ -48,6 +48,7 @@ import {
   type ReturnInput,
   type SaleDetail,
   type SalesSettings,
+  type SizeAdvice,
   type VariantHit,
 } from '@sm/shared';
 import { api } from '../../api';
@@ -345,6 +346,7 @@ export function SalePage() {
                               )}
                               <ForSomeoneElse line={line} onChange={(change) => update(line.key, change)} />
                             </Space>
+                            {line.hit.sizeName && <SizeAdviceNote variantId={line.hit.variantId} sizeName={line.hit.sizeName} heightCm={line.forHeightCm ?? heightCm} weightKg={line.forWeightKg ?? weightKg} />}
                           </div>
                         </Space>
                       );
@@ -613,6 +615,25 @@ function RateNote({ code, rate, date }: { code: string; rate: number | null; dat
     <Typography.Text type={age > 1 ? 'warning' : 'secondary'} style={{ fontSize: 12 }}>
       {t('sale.rate', { code, rate: formatRate(rate), home: home.code })}
       {age > 0 && ` · ${t('currencies.rateAge', { count: age })}`}
+    </Typography.Text>
+  );
+}
+
+/** The sizes people of a similar height and weight kept in this category and brand (FR-K4). */
+function SizeAdviceNote({ variantId, sizeName, heightCm, weightKg }: { variantId: number; sizeName: string; heightCm: number | null; weightKg: number | null }) {
+  const { t } = useTranslation();
+  const advice = useQuery({
+    queryKey: ['sales', 'size-advice', variantId, heightCm, weightKg],
+    queryFn: () => api.get<SizeAdvice>(`/size-advice?variantId=${variantId}&heightCm=${heightCm}&weightKg=${weightKg}`),
+    enabled: heightCm !== null && weightKg !== null,
+    staleTime: 60_000,
+  });
+  const sizes = advice.data?.sizes ?? [];
+  if (sizes.length === 0) return null;
+  const fits = sizes[0]!.sizeName === sizeName;
+  return (
+    <Typography.Text type={fits ? 'success' : 'warning'} style={{ fontSize: 12, display: 'block' }}>
+      {t('sale.sizeAdvice', { sizes: sizes.map((size) => `${size.sizeName} (${size.count})`).join(', ') })}
     </Typography.Text>
   );
 }

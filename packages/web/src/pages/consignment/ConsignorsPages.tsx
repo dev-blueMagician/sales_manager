@@ -2,7 +2,7 @@
  * What we owe consignors (FR-N3, FR-N4, FR-N7, FR-N8): balances, one consignor's account with what is unpaid and the
  * payouts, their statement, and consigned goods unsold for too long.
  */
-import { PrinterOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, DatePicker, Form, Input, Modal, Select, Space, Statistic, Table, Tag, Typography, type TableProps } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -14,6 +14,7 @@ import { api } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
 import { ReverseButton } from '../../components/ReverseButton';
 import { useHome, useMoney, useMoneyAccounts, variantLabel } from '../../data';
+import { downloadXlsx, type ExportTable } from '../../exporting';
 import { useAction } from '../../notify';
 
 const KEYS = [['consignment'], ['money-accounts']];
@@ -241,6 +242,30 @@ function StatementCard({ consignorId }: { consignorId: number }) {
   }
   const statement = useQuery({ queryKey: ['consignment', 'statement', consignorId, params.toString()], queryFn: () => api.get<ConsignorStatement>(`/consignors/${consignorId}/statement?${params}`) });
   const data = statement.data;
+  const home = useHome();
+  const exportExcel = () => {
+    if (!data) return;
+    const units = (value: number) => value / 10 ** home.decimals;
+    const item = (row: { sku: string; title: string; sizeName: string | null; colourName: string | null }) => `${row.sku} · ${variantLabel(row)}`;
+    const sheets: ExportTable[] = [
+      { title: t('consignment.received'), headings: [t('consignment.date'), t('consignment.document'), t('stock.item'), t('consignment.quantity'), t('consignment.price')], formats: ['text', 'text', 'text', 'count', 'money'], rows: data.received.map((row) => [row.date, row.number, item(row), row.quantity, units(row.price)]) },
+      { title: t('consignment.sold'), headings: [t('consignment.date'), t('consignment.document'), t('stock.item'), t('consignment.quantity'), t('consignment.soldFor'), t('consignment.theyGet')], formats: ['text', 'text', 'text', 'count', 'money', 'money'], rows: data.sold.map((row) => [row.date, row.number, item(row), row.quantity, units(row.price), units(row.payout)]) },
+      { title: t('consignment.broughtBack'), headings: [t('consignment.date'), t('consignment.document'), t('stock.item'), t('consignment.quantity'), t('consignment.takenOffColumn')], formats: ['text', 'text', 'text', 'count', 'money'], rows: data.broughtBack.map((row) => [row.date, row.number, item(row), row.quantity, units(row.payout)]) },
+      { title: t('consignment.givenBack'), headings: [t('consignment.date'), t('consignment.document'), t('stock.item'), t('consignment.quantity')], formats: ['text', 'text', 'text', 'count'], rows: data.givenBack.map((row) => [row.date, row.number, item(row), row.quantity]) },
+      { title: t('consignment.stillHere'), headings: [t('stock.item'), t('consignment.quantity'), t('consignment.price')], formats: ['text', 'count', 'money'], rows: data.inStock.map((row) => [item(row), row.quantity, units(row.price)]) },
+      {
+        title: t('consignment.money'),
+        headings: [t('consignment.date'), t('consignment.what'), t('consignment.document'), t('stock.item'), t('consignment.amount'), t('supplierAccount.balance')],
+        formats: ['text', 'text', 'text', 'text', 'money', 'money'],
+        rows: [
+          [null, t('supplierAccount.opening'), null, null, null, units(data.opening)],
+          ...data.entries.map((entry) => [entry.date, t(`consignment.entryKinds.${entry.kind}`), entry.docNumber, entry.title, units(entry.amount), units(entry.balance)]),
+          [null, t('consignment.closing'), null, null, null, units(data.closing)],
+        ],
+      },
+    ];
+    downloadXlsx(`${data.consignorName} ${data.from ?? ''} ${data.to ?? ''}`.trim(), sheets);
+  };
   const item = { title: t('stock.item'), render: (_value: unknown, row: { sku: string; title: string; sizeName: string | null; colourName: string | null }) => `${row.sku} · ${variantLabel(row)}` };
   const section = (title: string, count: number, table: React.ReactNode) => (
     <>
@@ -257,6 +282,9 @@ function StatementCard({ consignorId }: { consignorId: number }) {
       extra={
         <Space wrap className="no-print">
           <DatePicker.RangePicker value={range} onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)} />
+          <Button icon={<FileExcelOutlined />} disabled={!data} onClick={exportExcel}>
+            {t('reports.excel')}
+          </Button>
           <Button icon={<PrinterOutlined />} onClick={() => window.print()}>
             {t('supplierAccount.print')}
           </Button>

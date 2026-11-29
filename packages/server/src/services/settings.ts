@@ -1,4 +1,4 @@
-import type { SalesSettings, StoreSettings } from '@sm/shared';
+import { PERMISSIONS, type SalesSettings, type StoreSettings, type UserPermissionSettings } from '@sm/shared';
 import type { Db } from '../db/database';
 
 const DEFAULTS = {
@@ -13,6 +13,7 @@ const DEFAULTS = {
   return_period_days: '14',
   cash_difference_limit: '1000',
   consignment_age_days: '90',
+  user_permissions: '{}',
 } as const;
 
 type SettingKey = keyof typeof DEFAULTS;
@@ -70,4 +71,23 @@ export function setSalesSettings(db: Db, settings: SalesSettings): void {
   setSetting(db, 'return_period_days', String(settings.returnPeriodDays));
   setSetting(db, 'cash_difference_limit', String(settings.cashDifferenceLimit));
   setSetting(db, 'consignment_age_days', String(settings.consignmentAgeDays));
+}
+
+/** What the Admin has allowed Users to do (FR-A3): only the permissions whose rule is `setting` count. */
+export function getUserPermissions(db: Db): UserPermissionSettings {
+  let stored: Record<string, unknown> = {};
+  try {
+    stored = JSON.parse(getSetting(db, 'user_permissions')) as Record<string, unknown>;
+  } catch {
+    stored = {};
+  }
+  const allowed: UserPermissionSettings = {};
+  for (const [permission, rule] of Object.entries(PERMISSIONS)) {
+    if (rule === 'setting' && stored[permission] === true) allowed[permission as keyof typeof PERMISSIONS] = true;
+  }
+  return allowed;
+}
+
+export function setUserPermissions(db: Db, permissions: UserPermissionSettings): void {
+  setSetting(db, 'user_permissions', JSON.stringify(permissions));
 }

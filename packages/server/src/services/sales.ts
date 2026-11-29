@@ -9,6 +9,7 @@ import {
   eshopOrder,
   formatPercent,
   fromHome,
+  percentOf,
   priceSale,
   RATE_SCALE,
   settle,
@@ -103,13 +104,18 @@ export function recordMoney(
     rate: number;
     homeAmount: number;
     date: string;
+    /** What the card terminal or bank charges for it; left out, its method's fee % now (FR-C3). */
+    merchantFee?: number;
   },
 ): void {
   if (row.amount === 0 && row.homeAmount === 0) return;
+  const method = row.methodId === null ? undefined : (db.prepare('SELECT type, fee_bp FROM payment_methods WHERE id = ?').get(row.methodId) as { type: string; fee_bp: number } | undefined);
+  const fee = row.merchantFee ?? (method && method.type !== 'cash' ? percentOf(row.homeAmount, method.fee_bp) : 0);
   db.prepare(
-    `INSERT INTO sale_payments (sale_id, return_id, kind, method_id, account_id, currency_code, amount, rate, home_amount, business_date, created_at, created_by, created_device)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(row.saleId, row.returnId, row.kind, row.methodId, row.accountId, row.currencyCode, row.amount, row.rate, row.homeAmount, row.date, ...made(clock, actor));
+    `INSERT INTO sale_payments (sale_id, return_id, kind, method_id, account_id, currency_code, amount, rate, home_amount, business_date, merchant_fee,
+       created_at, created_by, created_device)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(row.saleId, row.returnId, row.kind, row.methodId, row.accountId, row.currencyCode, row.amount, row.rate, row.homeAmount, row.date, fee, ...made(clock, actor));
   if (row.accountId !== null) {
     const doc = row.saleId !== null && row.kind !== 'refund' ? { type: 'sale', id: row.saleId, date: row.date } : { type: 'return', id: row.returnId!, date: row.date };
     addAccountEntry(db, clock, actor, { accountId: row.accountId, amount: row.amount, kind: `sale_${row.kind}`, doc });
@@ -119,8 +125,8 @@ export function recordMoney(
 /** Gives back, into the same accounts, every payment of a sale (on a void or a failed delivery). */
 function reversePayments(db: Db, clock: Clock, actor: Actor, saleId: number, kind: 'void' | 'failed', date: string): void {
   const rows = db
-    .prepare("SELECT method_id, account_id, currency_code, amount, rate, home_amount FROM sale_payments WHERE sale_id = ? AND kind IN ('payment', 'change', 'exchange', 'cod')")
-    .all(saleId) as Array<{ method_id: number | null; account_id: number | null; currency_code: string; amount: number; rate: number; home_amount: number }>;
+    .prepare("SELECT method_id, account_id, currency_code, amount, rate, home_amount, merchant_fee FROM sale_payments WHERE sale_id = ? AND kind IN ('payment', 'change', 'exchange', 'cod')")
+    .all(saleId) as Array<{ method_id: number | null; account_id: number | null; currency_code: string; amount: number; rate: number; home_amount: number; merchant_fee: number }>;
   for (const row of rows) {
     recordMoney(db, clock, actor, {
       saleId,
@@ -133,6 +139,8 @@ function reversePayments(db: Db, clock: Clock, actor: Actor, saleId: number, kin
       rate: row.rate,
       homeAmount: -row.home_amount,
       date,
+      // The fee is given back with the payment.
+      merchantFee: -row.merchant_fee,
     });
   }
 }

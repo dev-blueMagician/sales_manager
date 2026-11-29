@@ -2,7 +2,7 @@
  * What e-shops owe us (FR-E6, FR-E7): balances, one e-shop's open orders and payments, recording a payment with any
  * bank charges, and the statement.
  */
-import { PrinterOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, DatePicker, Form, Input, Modal, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -15,6 +15,7 @@ import { MoneyInput, RateInput } from '../../components/DecimalInput';
 import { PageHeader } from '../../components/PageHeader';
 import { ReverseButton } from '../../components/ReverseButton';
 import { useCurrencies, useFormatIn, useHome, useMoney, useMoneyAccounts } from '../../data';
+import { downloadXlsx } from '../../exporting';
 import { useAction } from '../../notify';
 import { SaleDrawer } from '../selling/SalesPage';
 
@@ -243,7 +244,24 @@ function StatementCard({ eshopId }: { eshopId: number }) {
   }
   const statement = useQuery({ queryKey: ['eshop-accounts', 'statement', eshopId, params.toString()], queryFn: () => api.get<EshopStatement>(`/eshops/${eshopId}/statement?${params}`) });
   const data = statement.data;
+  const home = useHome();
   const amount = (value: number | null) => (value ? money(value) : '');
+  const exportExcel = () => {
+    if (!data) return;
+    const units = (value: number | null) => (value === null || value === 0 ? null : value / 10 ** home.decimals);
+    downloadXlsx(`${data.eshopName} ${data.from ?? ''} ${data.to ?? ''}`.trim(), [
+      {
+        title: t('eshopAccounts.statement'),
+        headings: [t('consignment.date'), t('consignment.what'), t('consignment.document'), t('supplierAccount.description'), t('sales.total'), t('eshopAccounts.commission'), t('supplierAccount.increase'), t('supplierAccount.decrease'), t('supplierAccount.balance')],
+        formats: ['text', 'text', 'text', 'text', 'money', 'money', 'money', 'money', 'money'],
+        rows: [
+          [null, t('supplierAccount.opening'), null, null, null, null, null, null, data.opening / 10 ** home.decimals],
+          ...data.rows.map((row) => [row.date, t(`eshopAccounts.kinds.${row.kind}`), `${row.number}${row.orderNo ? ` · ${row.orderNo}` : ''}`, row.description, units(row.total), units(row.commission), units(row.increase), units(row.decrease), row.balance / 10 ** home.decimals]),
+          [null, t('eshopAccounts.closing'), null, null, null, null, null, null, data.closing / 10 ** home.decimals],
+        ],
+      },
+    ]);
+  };
   return (
     <Card
       className="printable"
@@ -251,6 +269,9 @@ function StatementCard({ eshopId }: { eshopId: number }) {
       extra={
         <Space wrap className="no-print">
           <DatePicker.RangePicker value={range} onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)} />
+          <Button icon={<FileExcelOutlined />} disabled={!data} onClick={exportExcel}>
+            {t('reports.excel')}
+          </Button>
           <Button icon={<PrinterOutlined />} onClick={() => window.print()}>
             {t('supplierAccount.print')}
           </Button>

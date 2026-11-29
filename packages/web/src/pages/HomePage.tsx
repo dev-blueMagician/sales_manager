@@ -4,8 +4,9 @@ import { Button, Card, Col, List, Row, Space, Statistic, Tag, Typography } from 
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import type { DevicesResponse, MyDay, PayableDue, StatusResponse, UserSummary } from '@sm/shared';
+import type { Dashboard, DevicesResponse, MyDay, PayableDue, StatusResponse, UserSummary } from '@sm/shared';
 import { api } from '../api';
+import { Chart } from '../components/Chart';
 import { useFormatIn, useMoney } from '../data';
 
 export function HomePage({ status }: { status: StatusResponse }) {
@@ -20,6 +21,7 @@ export function HomePage({ status }: { status: StatusResponse }) {
       {user.role === 'admin' ? (
         <>
           <GettingStarted />
+          <DashboardCards />
           <PaymentsDue />
         </>
       ) : (
@@ -59,6 +61,105 @@ function MyDayCard() {
           </Button>
         ))}
       </Space>
+    </Space>
+  );
+}
+
+/** The Admin's live dashboard (section 11): today, this month, and what needs looking at. */
+function DashboardCards() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const money = useMoney();
+  const board = useQuery({ queryKey: ['reports', 'dashboard'], queryFn: () => api.get<Dashboard>('/dashboard'), refetchInterval: 60_000 });
+  const data = board.data;
+  if (!data) return <Card loading style={{ maxWidth: 1200, marginTop: 16 }} />;
+  const change = data.month.lastMonth ? Math.round(((data.month.net - data.month.lastMonth) * 1_000) / Math.abs(data.month.lastMonth)) / 10 : null;
+  const mixTotal = data.paymentMix.reduce((sum, row) => sum + row.amount, 0);
+  const watch: Array<{ key: string; text: string; to: string; tone?: 'warning' | 'danger' }> = [];
+  if (data.approvalsPending) watch.push({ key: 'approvals', text: t('dashboard.approvals', { count: data.approvalsPending }), to: '/', tone: 'warning' });
+  if (data.lowStock) watch.push({ key: 'low', text: t('dashboard.lowStock', { count: data.lowStock }), to: '/stock' });
+  if (data.deliveries.waiting || data.deliveries.out) watch.push({ key: 'deliveries', text: t('dashboard.deliveries', { waiting: data.deliveries.waiting, out: data.deliveries.out }), to: '/deliveries' });
+  if (data.courierCash) watch.push({ key: 'cod', text: t('dashboard.courierCash', { amount: money(data.courierCash) }), to: '/deliveries' });
+  for (const eshop of data.eshopsOwed) watch.push({ key: `eshop-${eshop.eshopId}`, text: t('dashboard.eshopOwes', { name: eshop.name, amount: money(eshop.owed), date: eshop.oldestOpenDate ?? '—' }), to: `/eshop-accounts/${eshop.eshopId}` });
+  for (const consignor of data.consignorsOwed) watch.push({ key: `consignor-${consignor.consignorId}`, text: t('dashboard.consignorOwed', { name: consignor.name, amount: money(consignor.owed) }), to: `/consignment/consignors/${consignor.consignorId}` });
+  if (data.payablesDue.count) watch.push({ key: 'payables', text: t('dashboard.payables', { count: data.payablesDue.count, overdue: data.payablesDue.overdue }), to: '/supplier-payments', tone: data.payablesDue.overdue ? 'danger' : undefined });
+  for (const rate of data.oldRates) watch.push({ key: `rate-${rate.code}`, text: rate.rateDate ? t('dashboard.oldRate', { code: rate.code, date: rate.rateDate }) : t('dashboard.noRate', { code: rate.code }), to: '/settings/currencies', tone: 'warning' });
+  if (data.slowMovers.length) watch.push({ key: 'slow', text: t('dashboard.slowMovers', { names: data.slowMovers.map((item) => item.title).join(', ') }), to: '/reports/sellThrough' });
+  return (
+    <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 1200, marginTop: 16 }}>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={8}>
+          <Card size="small">
+            <Statistic title={t('dashboard.today')} value={money(data.salesToday.net)} />
+            <Typography.Text type="secondary">{t('dashboard.salesCount', { count: data.salesToday.count })}</Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} md={8}>
+          <Card size="small">
+            <Statistic title={t('dashboard.month')} value={money(data.month.net)} />
+            <Typography.Text type={change === null ? 'secondary' : change >= 0 ? 'success' : 'danger'}>
+              {change === null ? t('dashboard.noLastMonth') : t('dashboard.againstLastMonth', { change: `${change >= 0 ? '+' : ''}${change}`, amount: money(data.month.lastMonth) })}
+            </Typography.Text>
+          </Card>
+        </Col>
+        <Col xs={24} md={8}>
+          <Card size="small">
+            <Statistic title={t('dashboard.profit')} value={money(data.month.profit)} valueStyle={data.month.profit < 0 ? { color: '#cf1322' } : undefined} />
+            <Button type="link" size="small" style={{ padding: 0 }} onClick={() => navigate('/reports/profit')}>
+              {t('dashboard.seeProfit')}
+            </Button>
+          </Card>
+        </Col>
+      </Row>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={16}>
+          <Card size="small" title={t('dashboard.lastDays')}>
+            <Chart type="bar" height={220} labels={data.lastDays.map((day) => dayjs(day.date).format('D MMM'))} series={[{ name: t('dashboard.netSales'), values: data.lastDays.map((day) => day.net) }]} format={(value) => money(Math.round(value)).replace(/\.\d+$/, '')} />
+          </Card>
+        </Col>
+        <Col xs={24} lg={8}>
+          <Card size="small" title={t('dashboard.paymentMix')}>
+            {data.paymentMix.length === 0 ? (
+              <Typography.Text type="secondary">{t('dashboard.noPayments')}</Typography.Text>
+            ) : (
+              <List
+                size="small"
+                dataSource={data.paymentMix}
+                renderItem={(row) => (
+                  <List.Item extra={mixTotal ? `${Math.round((row.amount * 100) / mixTotal)}%` : ''}>
+                    <List.Item.Meta title={i18n.exists(row.method) ? t(row.method) : row.method} description={money(row.amount)} />
+                  </List.Item>
+                )}
+              />
+            )}
+          </Card>
+        </Col>
+      </Row>
+      <Card size="small" title={t('dashboard.watch')}>
+        {watch.length === 0 ? (
+          <Typography.Text type="secondary">{t('dashboard.allClear')}</Typography.Text>
+        ) : (
+          <List
+            size="small"
+            dataSource={watch}
+            renderItem={(item) => (
+              <List.Item
+                actions={
+                  item.to === '/'
+                    ? []
+                    : [
+                        <Button key="go" size="small" onClick={() => navigate(item.to)}>
+                          {t('home.go')}
+                        </Button>,
+                      ]
+                }
+              >
+                <Typography.Text type={item.tone}>{item.text}</Typography.Text>
+              </List.Item>
+            )}
+          />
+        )}
+      </Card>
     </Space>
   );
 }

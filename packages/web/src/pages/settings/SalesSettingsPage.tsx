@@ -1,8 +1,8 @@
 /** Settings for selling (section 12): the User's limits, and what the receipt says. */
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Form, Input, InputNumber, Segmented, Space, Typography } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Segmented, Space, Switch, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
-import type { SalesSettings } from '@sm/shared';
+import type { SalesSettings, UserPermissionSettings } from '@sm/shared';
 import { api } from '../../api';
 import { decimalRule, MoneyInput, PercentInput } from '../../components/DecimalInput';
 import { PageHeader } from '../../components/PageHeader';
@@ -11,8 +11,10 @@ import { useAction } from '../../notify';
 export function SalesSettingsPage() {
   const { t } = useTranslation();
   const settings = useQuery({ queryKey: ['settings', 'sales'], queryFn: () => api.get<SalesSettings>('/settings/sales') });
+  const permissions = useQuery({ queryKey: ['settings', 'permissions'], queryFn: () => api.get<UserPermissionSettings>('/settings/permissions') });
   const [form] = Form.useForm<SalesSettings>();
   const { busy, run } = useAction();
+  const allow = useAction();
   if (!settings.data) return <Card loading />;
   const save = (values: SalesSettings) => run(() => api.put('/settings/sales', values), { form, success: t('common.saved'), invalidate: [['settings']] });
   return (
@@ -31,6 +33,22 @@ export function SalesSettingsPage() {
               <Form.Item name="cashDifferenceLimit" label={t('salesSettings.cashDifference')} extra={t('salesSettings.cashDifferenceHelp')} rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { min: 0 })]}>
                 <MoneyInput style={{ width: 160 }} />
               </Form.Item>
+            </Space>
+          </Card>
+          <Card title={t('salesSettings.usersMay')}>
+            <Space align="start">
+              <Switch
+                checked={permissions.data?.['expenses.create'] === true}
+                loading={allow.busy || permissions.isLoading}
+                aria-label={t('salesSettings.expenses')}
+                onChange={(on) => void allow.run(() => api.put('/settings/permissions', { 'expenses.create': on }), { success: t('common.saved'), invalidate: [['settings', 'permissions']] })}
+              />
+              <div>
+                <Typography.Text>{t('salesSettings.expenses')}</Typography.Text>
+                <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                  {t('salesSettings.expensesHelp')}
+                </Typography.Paragraph>
+              </div>
             </Space>
           </Card>
           <Card title={t('salesSettings.consignment')}>

@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invalid } from '../errors';
 
-export type ImageKind = 'products' | 'customers' | 'damage';
-const KINDS: readonly string[] = ['products', 'customers', 'damage'];
+export type ImageKind = 'products' | 'customers' | 'damage' | 'expenses';
+const KINDS: readonly string[] = ['products', 'customers', 'damage', 'expenses'];
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const FILE_NAME = /^[0-9a-f]{24}(_t)?\.jpg$/;

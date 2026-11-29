@@ -350,3 +350,48 @@ body {
     page-break-after: always;
   }
 }
+
+/* Charts in the reports and on the dashboard. */
+.chart svg {
+  display: block;
+}
+.chart-grid {
+  stroke: #f0f0f0;
+}
+.chart-zero {
+  stroke: #bfbfbf;
+}
+.chart-axis {
+  font-size: 11px;
+  fill: #8c8c8c;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.chart-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.chart-empty {
+  color: #8c8c8c;
+  padding: 24px 0;
+  text-align: center;
+}
+
+/* A report's title and period, shown only on paper. */
+.print-only {
+  display: none;
+}
+@media print {
+  .print-only {
+    display: block;
+  }
+}

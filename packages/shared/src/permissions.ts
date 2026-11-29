@@ -42,6 +42,7 @@ export const PERMISSIONS = {
   'couriers.manage': 'admin',
   'consignment.manage': 'admin',
   'expenses.create': 'setting',
+  'money.manage': 'admin',
   'settings.manage': 'admin',
   'users.manage': 'admin',
   'devices.manage': 'admin',

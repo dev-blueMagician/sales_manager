@@ -208,7 +208,8 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
   - a type: cash, card, bank transfer, e-wallet or other
   - a name, such as "Visa, Bank A terminal", "UnionPay" or "Bank B transfer"
   - a currency: cash takes any active currency; the other methods have a fixed one, usually the home currency
-  - *(Should)* a merchant fee %, which the profit report takes off (FR-R2)
+  - *(Should)* a merchant fee %, which the profit report takes off (FR-R2). Each payment keeps the fee it cost
+    then, so changing the % later doesn't change the past; a refund or void by card gives its fee back.
   - an active flag and a place in the list.
 
   The list starts with Cash, Visa, Mastercard, Bank transfer and E-wallet (D7). The clerk picks from it when entering
@@ -375,6 +376,9 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   the sizes that people of similar height and weight bought in that category and brand, and didn't return as
   "wrong size". It needs no extra typing: it uses the height and weight that FR-K2 already requires, and gets
   better over time.
+  - "Similar" is within 5 cm and 5 kg, widened to 8 when fewer than three people match. The same category and brand
+    come first, then the category alone.
+  - Only sizes kept count: an item brought back for any reason is left out, as the reason list can be edited.
 - **FR-K5** **Privacy.** Photos and body measurements are personal data.
   - The customer form has a "customer agreed" tick box, which must be ticked before a photo is added. Unticking it
     deletes the photo.
@@ -499,7 +503,7 @@ doesn't connect to the e-shops' systems: their orders are typed in.
     nothing is allocated by hand.
   - A payment entered by mistake is reversed: the money leaves the account again, and the orders are owed again.
 - **FR-E7** **E-shop statement** for a period: orders, returns, commission, payments and what it still owes.
-  It is printed, or saved as PDF, from the browser.
+  It is printed, or saved as PDF, from the browser, or downloaded as an Excel workbook.
 
 ### 9.4 Consignment in: consignors ("sales on behalf of others")
 
@@ -557,7 +561,7 @@ such as 50/50 or 60/40. When the goods arrive, no money changes hands and nothin
 - **FR-N7** **Consignor statement:** items received, sold (date, price, payout), given back and still in stock; what
   was paid and what is owed. It can be printed, or saved as PDF or Excel.
   - Goods brought back by customers are listed too, with what came off. Printing and PDF are from the browser;
-    Excel comes with the other exports in Phase 6.
+    it also downloads as an Excel workbook, a sheet for each part.
 - **FR-N8** *(Should)* **Ageing.** Consigned items unsold after a set number of days (90 by default), or past the
   agreement's end date, are listed, so they can be given back or repriced with the consignor.
   - The number of days is a setting.
@@ -593,9 +597,17 @@ such as 50/50 or 60/40. When the goods arrive, no money changes hands and nothin
   hangers and tags, marketing, repairs, delivery, bank charges, other; the list can be edited; D9), a description,
   the amount, currency,
   the money account it was paid from (FR-C6), an optional supplier and *(Should)* a photo of the bill.
-- **FR-X2** Expenses aren't deleted. They are voided with a reason, and stay visible.
+  - It is in the account's currency, at the day's rate unless the Admin types one.
+  - A User may record expenses only when the Admin allows it in Settings › Selling (FR-A3). They are paid from the
+    home currency's cash drawer, and a User sees only their own of the day.
+- **FR-X2** Expenses aren't deleted. They are voided with a reason, and stay visible. Only the Admin voids one, and
+  the money goes back into the account it came from.
 - **FR-X3** *(Should)* **Owner's money:** money the owner puts in or takes out is kept apart from expenses, so it
   doesn't distort profit.
+  - It is recorded with the transfers between accounts (FR-C6), on Money › Transfers. A transfer between currencies
+    keeps what left one account and what arrived in the other. Each movement can be reversed with a reason.
+  - Money › Balances shows each account's balance and its history, entry by entry, with the document each came
+    from.
 
 ## 11. Statistics and reports
 
@@ -607,10 +619,21 @@ Reports are for the Admin only. Every report:
 - *(Should)* compares with the previous period, or the same period last year
 - exports to Excel and CSV, and *(Should)* prints or saves as PDF.
 
+How they work:
+
+- A report has headline figures and one or more tables. The comparison shows each headline figure for the other
+  period and the change in %.
+- Each table with a chart switches between them; a chart shows up to 60 rows.
+- Excel gets one sheet for each table, with numbers as numbers; PDF is printed from the browser.
+- Sales, returns and stock movements are counted on their own dates, so goods brought back in a period count in
+  that period, whenever they were sold.
+
 **Sales and profit:**
 
 - **FR-R1 Sales summary:** gross sales, discounts, returns, net sales, number of sales, items sold and average sale.
   Split by channel (store, delivery, each e-shop) and by owner (our goods, consigned goods).
+  - Gross sales are at the tag prices; net sales are what customers paid for the goods, less refunds for goods
+    brought back. Delivery fees aren't sales; the profit report counts them against what couriers cost.
 - **FR-R2 Profit** (the "benefit" of the request):
 
   ```text
@@ -627,8 +650,14 @@ Reports are for the Admin only. Every report:
 
   Consigned goods count in sales at their full price, and their profit is only our share. (For the accounts, only
   our share is our income; the report shows both.)
+  - E-shop fees include the fee per order, the commission kept on goods that came back or failed deliveries, and
+    differences written off on their payments.
+  - Stock losses are goods written off, and stock count and correction differences (gains count against losses),
+    with damaged consigned goods paid for. Cash count shortfalls are taken off too, on a line of their own.
 
-**By dimension.** Each of these shows quantity sold, net sales, profit and margin, returns, and stock now:
+**By dimension.** Each of these shows quantity sold, net sales, profit and margin, returns, and stock now. Here
+profit is net sales less cost and the e-shop's commission on each line; card fees, delivery and expenses aren't
+spread over items. A product's supplier is its default supplier, or its consignor.
 
 - **FR-R3 By product**, and by variant (size and colour)
 - **FR-R4 By category** (the "kind" of the request)
@@ -641,18 +670,27 @@ Reports are for the Admin only. Every report:
 - **FR-R10 By customer:** top customers, and new and returning customers
 - **FR-R11** *(Could)* **By clerk**.
 
+Couriers are reported for the deliveries of sales in the period; the days to deliver run from the sale to
+delivered. A new customer is one whose first sale is in the period; the 50 top customers are listed.
+
 **Stock:**
 
 - **FR-R12 Stock movements** (the "inventory transaction information" of the request): every movement (purchases,
   sales, customer returns, returns to suppliers, damaged goods, consigned goods received and given back, counts),
   filtered by type, product, category, location and period, with quantity and value. A summary for each period:
   opening + in − out = closing.
+  - The report gives the summary by period and by kind of movement, and lists the movements themselves, the
+    latest 1,000 of the period. Each product's page lists its own.
 - **FR-R13 Stock on hand and value** by category, brand, location and owner, with damaged items and the shrinkage
-  found by counts.
+  found by counts. Stock is as it is now; the shrinkage is that found in the period.
 - **FR-R14** *(Should)* **Sell-through and ageing:** the % of what was received that has sold, by product, brand and
   season; days in stock; slow movers, and items unsold for 90 days with a suggested markdown.
+  - Sell-through is what sold, of what there was to sell: the stock at the start of the period and what came in.
+  - Slow movers haven't sold for the consignment ageing days (90 by default). The suggested markdown is 20% after
+    90 days, 30% after 180 and 50% after a year.
 - **FR-R15** *(Should)* **Sizes:** which sizes sell in each category, against which sizes are in stock, and the
-  height and weight ranges of the customers who bought each size. This guides which sizes to buy.
+  height and weight ranges of the customers who bought each size. This guides which sizes to buy. Only sizes kept
+  count, and "for someone else" lines use that person's height and weight.
 
 **Money:**
 
@@ -668,14 +706,20 @@ Reports are for the Admin only. Every report:
     = net assets
   ```
 
+  The date is the end of the report's period, and each currency is at that date's rate. The trend shows the end of
+  each month, up to three years. A credit with a supplier counts against what we owe them.
+
 - **FR-R18 Payment methods:** takings by method and currency, and the day close reports (FR-C7).
-- **FR-R19 Statements:** supplier, e-shop and consignor statements (FR-P5, FR-E7, FR-N7).
+- **FR-R19 Statements:** supplier, e-shop and consignor statements (FR-P5, FR-E7, FR-N7). Each prints, and downloads
+  as an Excel workbook; the reports page links to them, and to each money account's history.
 
 **Home screens:**
 
 - **Admin dashboard:** sales today (live) and this month against last month, profit this month, the mix of payment
   methods, approval requests, low stock, deliveries waiting or out, COD still with couriers, e-shop settlements due,
   consignor payouts due, supplier payments due, old exchange rates, and slow movers.
+  - This month is compared with last month up to the same day. Profit is net profit. The last 30 days are drawn as
+    a chart. It updates by itself when anything changes, and every minute.
 - **User home:** their own sales today (number and total), deliveries to deal with, and buttons for New sale, Return
   or exchange, Customers, Deliveries and Day close.
 

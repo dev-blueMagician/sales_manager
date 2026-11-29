@@ -29,6 +29,8 @@ export function useServerEvents(sessionKey: string | null): void {
       if (event.type === 'data.changed') {
         for (const topic of event.topics) void queryClient.invalidateQueries({ queryKey: [topic] });
         if (event.topics.includes('currencies')) void queryClient.invalidateQueries({ queryKey: ['status'] });
+        // Reports and the dashboard read everything, so any change brings them up to date.
+        void queryClient.invalidateQueries({ queryKey: ['reports'] });
       }
       if (event.type === 'session.ended') source.close();
     };

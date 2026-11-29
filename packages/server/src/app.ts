@@ -13,6 +13,8 @@ import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { buyingRoutes } from './routes/buying';
 import { consignmentRoutes } from './routes/consignment';
+import { expenseRoutes } from './routes/expenses';
+import { reportRoutes } from './routes/reports';
 import { customerRoutes } from './routes/customers';
 import { listRoutes } from './routes/lists';
 import { moneyRoutes } from './routes/money';
@@ -54,6 +56,8 @@ export function createApp(deps: AppDeps): Express {
   api.use(buyingRoutes(deps));
   api.use(sellingRoutes(deps));
   api.use(consignmentRoutes(deps));
+  api.use(expenseRoutes(deps));
+  api.use(reportRoutes(deps));
   api.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'There is no such API call.')));
   app.use('/api', api);
 

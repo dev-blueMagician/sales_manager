@@ -1,5 +1,5 @@
 /** One supplier's account (FR-P3, FR-P5): what we owe in each currency, open purchases, credits and the statement. */
-import { PrinterOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Col, DatePicker, Empty, Row, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -9,7 +9,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { PurchaseSummary, StatementRow, SupplierAccount, SupplierStatement, SupplierSummary } from '@sm/shared';
 import { api } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
-import { useFormatIn } from '../../data';
+import { useCurrencies, useFormatIn } from '../../data';
+import { downloadXlsx } from '../../exporting';
 import { PayDialog } from './PaymentsPages';
 import { PurchaseStatus } from './PurchasesPages';
 
@@ -118,7 +119,24 @@ function StatementCard({ supplierId, currencies }: { supplierId: number; currenc
     enabled: Boolean(currency),
   });
   const data = statement.data;
+  const currencyList = useCurrencies();
   const amount = (value: number) => (value ? formatIn(value, data!.currencyCode) : '');
+  const exportExcel = () => {
+    if (!data) return;
+    const units = (value: number) => value / 10 ** (currencyList.data?.find((c) => c.code === data.currencyCode)?.decimals ?? 2);
+    downloadXlsx(`${data.supplierName} ${data.from ?? ''} ${data.to ?? ''}`.trim(), [
+      {
+        title: t('supplierAccount.statement'),
+        headings: [t('purchases.date'), t('supplierAccount.document'), t('supplierAccount.description'), t('supplierAccount.increase'), t('supplierAccount.decrease'), t('supplierAccount.balance')],
+        formats: ['text', 'text', 'text', 'money', 'money', 'money'],
+        rows: [
+          [null, t('supplierAccount.opening'), null, null, null, units(data.opening)],
+          ...data.rows.map((row) => [row.date, `${t(`statement.${row.kind}`)} ${row.number}`, row.description, row.increase ? units(row.increase) : null, row.decrease ? units(row.decrease) : null, units(row.balance)]),
+          [null, t('supplierAccount.closing'), null, null, null, units(data.closing)],
+        ],
+      },
+    ]);
+  };
   return (
     <Card
       className="printable"
@@ -127,6 +145,9 @@ function StatementCard({ supplierId, currencies }: { supplierId: number; currenc
         <Space wrap className="no-print">
           <Select style={{ width: 100 }} value={currency} onChange={setCurrency} options={currencies.map((code) => ({ value: code, label: code }))} aria-label={t('purchases.currency')} />
           <DatePicker.RangePicker value={range} onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)} />
+          <Button icon={<FileExcelOutlined />} disabled={!data} onClick={exportExcel}>
+            {t('reports.excel')}
+          </Button>
           <Button icon={<PrinterOutlined />} onClick={() => window.print()}>
             {t('supplierAccount.print')}
           </Button>

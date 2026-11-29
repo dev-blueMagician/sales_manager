@@ -3,12 +3,12 @@
  * request may not do.
  */
 import type { CookieOptions, NextFunction, Request, RequestHandler, Response } from 'express';
-import { can, type Permission } from '@sm/shared';
+import { can, type Permission, type UserPermissionSettings } from '@sm/shared';
 import { ApiError } from '../errors';
 import type { Actor } from '../services/audit';
 import { findDevice, registerMainDevice, touchDevice, type DeviceRow } from '../services/devices';
 import { endSession, findSession, hashToken, lockSession, newToken, touchSession, type SessionRow } from '../services/sessions';
-import { getStoreSettings } from '../services/settings';
+import { getStoreSettings, getUserPermissions } from '../services/settings';
 import { getUser, type UserRow } from '../services/users';
 import type { AppDeps } from './deps';
 import { isLoopbackAddress } from './security';
@@ -24,6 +24,8 @@ export interface RequestContext {
   isLoopback: boolean;
   session: SessionRow | null;
   user: UserRow | null;
+  /** What the Admin has allowed Users to do (FR-A3). */
+  permissions: UserPermissionSettings;
 }
 
 declare global {
@@ -58,7 +60,7 @@ export function deviceContext(deps: AppDeps): RequestHandler {
     let device = findDevice(deps.db, deviceTokenHash) ?? null;
     if (!device && loopback && deps.licence.licensed) device = registerMainDevice(deps.db, deps.clock, deviceTokenHash);
     if (device) touchDevice(deps.db, deps.clock, device);
-    req.ctx = { deviceToken, deviceTokenHash, device, isLoopback: loopback, session: null, user: null };
+    req.ctx = { deviceToken, deviceTokenHash, device, isLoopback: loopback, session: null, user: null, permissions: {} };
     next();
   };
 }
@@ -84,6 +86,7 @@ export function sessionContext(deps: AppDeps): RequestHandler {
     }
     req.ctx.session = session;
     req.ctx.user = user;
+    if (user.role !== 'admin') req.ctx.permissions = getUserPermissions(deps.db);
     next();
   };
 }
@@ -128,7 +131,7 @@ export function guard(permission?: Permission, options: GuardOptions = {}): Requ
     if (user.must_change_password === 1 && !options.allowPasswordChange) {
       return next(new ApiError(403, 'PASSWORD_CHANGE_REQUIRED', 'Choose a new password first.'));
     }
-    if (permission && !can(user.role, permission)) return next(new ApiError(403, 'FORBIDDEN', "You don't have permission to do that."));
+    if (permission && !can(user.role, permission, req.ctx.permissions)) return next(new ApiError(403, 'FORBIDDEN', "You don't have permission to do that."));
     next();
   };
 }

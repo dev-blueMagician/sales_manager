@@ -947,6 +947,72 @@ const CONSIGNMENT_AND_ESHOPS = `
   ${insertOnly('eshop_entries', 'What e-shops owe')}
 `;
 
+/**
+ * 6: money and statistics (Phase 6): expenses, money moved between accounts or by the owner, the card fee each payment
+ * cost, and indexes for the reports.
+ */
+const MONEY_AND_REPORTS = `
+  -- Expenses (FR-X1, FR-X2): paid from a money account, in its currency; voided with a reason, never deleted.
+  CREATE TABLE expenses (
+    id            INTEGER PRIMARY KEY,
+    number        TEXT NOT NULL UNIQUE,
+    expense_date  TEXT NOT NULL,
+    category_id   INTEGER NOT NULL REFERENCES expense_categories (id),
+    description   TEXT NOT NULL CHECK (length(description) > 0),
+    account_id    INTEGER NOT NULL REFERENCES money_accounts (id),
+    currency_code TEXT NOT NULL REFERENCES currencies (code),
+    amount        INTEGER NOT NULL CHECK (amount > 0),
+    rate          INTEGER NOT NULL CHECK (rate > 0),
+    home_amount   INTEGER NOT NULL CHECK (home_amount > 0),
+    supplier_id   INTEGER REFERENCES suppliers (id),
+    photo         TEXT,
+    photo_thumb   TEXT,
+    voided_at     TEXT,
+    voided_by     INTEGER REFERENCES users (id),
+    void_reason   TEXT,
+    ${MADE},
+    CHECK ((voided_at IS NULL) = (void_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX expenses_date ON expenses (expense_date);
+  CREATE INDEX expenses_category ON expenses (category_id, expense_date);
+
+  -- Money moved between accounts (FR-C6), or put in or taken out by the owner (FR-X3). A transfer between currencies
+  -- is a currency exchange: what left one account and what arrived in the other are both kept. home_amount is the
+  -- home value of what left (or, for money put in, of what arrived).
+  CREATE TABLE money_movements (
+    id              INTEGER PRIMARY KEY,
+    number          TEXT NOT NULL UNIQUE,
+    kind            TEXT NOT NULL CHECK (kind IN ('transfer', 'owner_in', 'owner_out')),
+    movement_date   TEXT NOT NULL,
+    from_account_id INTEGER REFERENCES money_accounts (id),
+    from_amount     INTEGER CHECK (from_amount > 0),
+    to_account_id   INTEGER REFERENCES money_accounts (id),
+    to_amount       INTEGER CHECK (to_amount > 0),
+    home_amount     INTEGER NOT NULL CHECK (home_amount >= 0),
+    note            TEXT,
+    reversed_at     TEXT,
+    reversed_by     INTEGER REFERENCES users (id),
+    reversal_reason TEXT,
+    ${MADE},
+    CHECK ((from_account_id IS NULL) = (from_amount IS NULL)),
+    CHECK ((to_account_id IS NULL) = (to_amount IS NULL)),
+    CHECK (kind <> 'transfer' OR (from_account_id IS NOT NULL AND to_account_id IS NOT NULL AND from_account_id <> to_account_id)),
+    CHECK (kind <> 'owner_in' OR (from_account_id IS NULL AND to_account_id IS NOT NULL)),
+    CHECK (kind <> 'owner_out' OR (from_account_id IS NOT NULL AND to_account_id IS NULL)),
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  ) STRICT;
+  CREATE INDEX money_movements_date ON money_movements (movement_date);
+
+  -- What the card terminal or bank charged for each payment (FR-C3, FR-R2), in the home currency, as it was then.
+  ALTER TABLE sale_payments ADD COLUMN merchant_fee INTEGER NOT NULL DEFAULT 0;
+
+  -- Reports read by date.
+  CREATE INDEX customer_returns_date ON customer_returns (return_date);
+  CREATE INDEX account_entries_date ON account_entries (business_date);
+  CREATE INDEX consignor_payouts_date ON consignor_payouts (payout_date);
+  CREATE INDEX deliveries_created ON deliveries (created_at);
+`;
+
 export const migrations: string[] = [
   // 1: foundation (Phase 1)
   `
@@ -1036,4 +1102,5 @@ export const migrations: string[] = [
   STOCK_AND_BUYING,
   SELLING,
   CONSIGNMENT_AND_ESHOPS,
+  MONEY_AND_REPORTS,
 ];

@@ -1,6 +1,6 @@
 /** Shapes of API responses that the browser and the server both rely on. */
 import type { Audience, CommissionRule, CommissionSource, CourierKind, Gender, MoneyAccountKind, PaymentType, PayoutRule, SettlementPeriod } from './catalogue';
-import type { Role } from './permissions';
+import type { Role, UserPermissionSettings } from './permissions';
 
 export interface ApiErrorBody {
   error: {
@@ -56,6 +56,8 @@ export interface StatusResponse {
     user: SessionUser;
     locked: boolean;
     mustChangePassword: boolean;
+    /** What the Admin has allowed Users to do (FR-A3). */
+    permissions: UserPermissionSettings;
   };
   idleLockMinutes: number;
   /** The home currency, once the first run is done. */
@@ -141,7 +143,9 @@ export type DataTopic =
   | 'approvals'
   | 'day-close'
   | 'consignment'
-  | 'eshop-accounts';
+  | 'eshop-accounts'
+  | 'expenses'
+  | 'reports';
 
 export interface CurrencyRef {
   code: string;

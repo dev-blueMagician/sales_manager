@@ -1,6 +1,7 @@
 import {
   AuditOutlined,
   BankOutlined,
+  BarChartOutlined,
   BarcodeOutlined,
   CarOutlined,
   ClockCircleOutlined,
@@ -10,6 +11,7 @@ import {
   DollarOutlined,
   ExceptionOutlined,
   ExportOutlined,
+  FundOutlined,
   FileAddOutlined,
   FileDoneOutlined,
   InboxOutlined,
@@ -26,9 +28,11 @@ import {
   ShoppingOutlined,
   ShoppingCartOutlined,
   WalletOutlined,
+  AccountBookOutlined,
   SettingOutlined,
   SolutionOutlined,
   ShopOutlined,
+  SwapOutlined,
   SkinOutlined,
   TeamOutlined,
   TruckOutlined,
@@ -65,6 +69,8 @@ import { SupplierAccountPage } from './pages/buying/SupplierAccountPage';
 import { ConsignmentAgeingPage, ConsignorAccountPage, ConsignorsPage } from './pages/consignment/ConsignorsPages';
 import { ConsignmentReceiptPage, ConsignmentReceiptsPage, ConsignorReturnsPage, NewConsignmentReceiptPage, NewConsignorReturnPage } from './pages/consignment/ReceiptsPages';
 import { EshopAccountPage, EshopAccountsPage } from './pages/eshops/EshopAccountsPages';
+import { AccountsPage, ExpensesPage, MoneyMovementsPage } from './pages/money/MoneyPages';
+import { ReportPage, ReportsPage } from './pages/reports/ReportsPages';
 import { DayClosePage } from './pages/selling/DayClosePage';
 import { DeliveriesPage } from './pages/selling/DeliveriesPage';
 import { ReturnsPage } from './pages/selling/ReturnsPage';
@@ -83,6 +89,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
   const location = useLocation();
   const user = status.session!.user;
   const isAdmin = user.role === 'admin';
+  // A User may record cash expenses when the Admin allows it (FR-A3).
+  const mayAddExpenses = isAdmin || status.session!.permissions['expenses.create'] === true;
 
   const items: MenuProps['items'] = [
     { key: '/', icon: <HomeOutlined />, label: t('shell.home') },
@@ -116,6 +124,22 @@ export function AppShell({ status }: { status: StatusResponse }) {
       ],
     },
     { key: '/customers', icon: <IdcardOutlined />, label: t('shell.customers') },
+    ...(!isAdmin && mayAddExpenses ? [{ key: '/money/expenses', icon: <AccountBookOutlined />, label: t('shell.expenses') }] : []),
+    ...(isAdmin
+      ? [
+          { key: '/reports', icon: <BarChartOutlined />, label: t('shell.reports') },
+          {
+            key: 'money',
+            icon: <FundOutlined />,
+            label: t('shell.money'),
+            children: [
+              { key: '/money/expenses', icon: <AccountBookOutlined />, label: t('shell.expenses') },
+              { key: '/money/movements', icon: <SwapOutlined />, label: t('shell.movements') },
+              { key: '/money/accounts', icon: <WalletOutlined />, label: t('shell.balances') },
+            ],
+          },
+        ]
+      : []),
     ...(isAdmin
       ? [
           {
@@ -219,6 +243,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/products/:id" element={<ProductPage />} />
             <Route path="/customers" element={<CustomersPage />} />
+            {mayAddExpenses && <Route path="/money/expenses" element={<ExpensesPage />} />}
             <Route path="/sale" element={<SalePage />} />
             <Route path="/sales" element={<SalesPage />} />
             <Route path="/returns" element={<ReturnsPage />} />
@@ -244,6 +269,10 @@ export function AppShell({ status }: { status: StatusResponse }) {
                 <Route path="/settings/selling" element={<SalesSettingsPage />} />
                 <Route path="/eshops" element={<EshopsPage />} />
                 <Route path="/eshop-accounts" element={<EshopAccountsPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/reports/:key" element={<ReportPage />} />
+                <Route path="/money/movements" element={<MoneyMovementsPage />} />
+                <Route path="/money/accounts" element={<AccountsPage />} />
                 <Route path="/eshop-accounts/:id" element={<EshopAccountPage />} />
                 <Route path="/consignment/receipts" element={<ConsignmentReceiptsPage />} />
                 <Route path="/consignment/receipts/new" element={<NewConsignmentReceiptPage />} />
@@ -294,6 +323,7 @@ function openKeys(path: string): string[] {
   if (path.startsWith('/settings')) return ['settings'];
   if (path.startsWith('/stock')) return ['stock'];
   if (path.startsWith('/consignment')) return ['consignment'];
+  if (path.startsWith('/money')) return ['money'];
   if (path.startsWith('/eshop')) return ['eshops'];
   if (['/sales', '/returns', '/deliveries', '/day-close'].some((prefix) => path.startsWith(prefix))) return ['selling'];
   if (['/purchases', '/supplier-payments', '/supplier-returns', '/suppliers'].some((prefix) => path.startsWith(prefix))) return ['buying'];

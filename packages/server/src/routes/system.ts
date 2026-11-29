@@ -27,7 +27,7 @@ export function systemRoutes(deps: AppDeps): Router {
       device: { registered: device !== null, id: device?.id ?? null, name: device?.name ?? null },
       session:
         session && user
-          ? { user: toSessionUser(user), locked: session.locked === 1, mustChangePassword: user.must_change_password === 1 }
+          ? { user: toSessionUser(user), locked: session.locked === 1, mustChangePassword: user.must_change_password === 1, permissions: req.ctx.permissions }
           : null,
       idleLockMinutes: settings.idleLockMinutes,
       homeCurrency: licence.licensed ? homeCurrency(db) : null,

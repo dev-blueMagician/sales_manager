@@ -138,6 +138,10 @@ test('consignment and e-shop orders', async ({ page, browser }) => {
   await expect(page.getByText('Payment recorded.')).toBeVisible();
   await expect(page.getByText('Every order is paid.')).toBeVisible();
   await expect(page.locator('.printable').getByRole('row', { name: /Written off .*Bank charges/ })).toBeVisible();
+  // The statement downloads as an Excel workbook.
+  const download = page.waitForEvent('download');
+  await page.locator('.printable').getByRole('button', { name: 'Excel' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^ShopP5 .*\.xlsx$/);
 
   expect(errors).toEqual([]);
   expect(clerkErrors).toEqual([]);

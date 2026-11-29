@@ -23,8 +23,8 @@ import { api, useStatus } from './api';
 export const useCurrencies = () => useQuery({ queryKey: ['currencies'], queryFn: () => api.get<CurrencySummary[]>('/currencies') });
 export const usePaymentMethods = () =>
   useQuery({ queryKey: ['payment-methods'], queryFn: () => api.get<PaymentMethodSummary[]>('/payment-methods') });
-export const useMoneyAccounts = () =>
-  useQuery({ queryKey: ['money-accounts'], queryFn: () => api.get<MoneyAccountSummary[]>('/money-accounts') });
+export const useMoneyAccounts = (enabled = true) =>
+  useQuery({ queryKey: ['money-accounts'], queryFn: () => api.get<MoneyAccountSummary[]>('/money-accounts'), enabled });
 export const useList = (list: SimpleList) => useQuery({ queryKey: ['lists', list], queryFn: () => api.get<ListItem[]>(`/lists/${list}`) });
 export const useCategories = () => useQuery({ queryKey: ['categories'], queryFn: () => api.get<CategoryItem[]>('/categories') });
 export const useSizeScales = () => useQuery({ queryKey: ['size-scales'], queryFn: () => api.get<SizeScale[]>('/size-scales') });

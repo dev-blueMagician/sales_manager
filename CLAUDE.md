@@ -48,9 +48,16 @@ a reference only; no code is shared.
   - e-shop orders on the sale screen with each line's commission (product, category, e-shop default); what each
     e-shop owes as a ledger; returns and failed deliveries; settlements with bank charges; statements
 
-  177 unit and API tests and 6 browser tests pass. ESLint isn't set up yet; `tsc` runs strict.
+  Committed.
+- 2026-11-28: Phase 6 (money and statistics) done:
+  - expenses (with a photo of the bill; Users only from the drawer, when the Admin allows it), transfers between
+    accounts and the owner's money, each account's history; card fees kept on each payment
+  - reports R1 to R18 in one framework (period, grouping, comparison, table or chart, Excel and CSV export,
+    printing), statements exported to Excel, the Admin's dashboard, and the size advisor on the sale screen
+
+  210 unit and API tests and 7 browser tests pass. ESLint isn't set up yet; `tsc` runs strict.
 - Still to do: the clerk trial of the sale screen (needs the store), and the worked examples checked by hand with the
-  client. Next: Phase 6 (money and statistics).
+  client. Next: Phase 7 (packaging and installation).
 - Commit only when the user asks.
 
 ## Toolchain
@@ -82,10 +89,10 @@ a reference only; no code is shared.
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`; `expenses.ts` for money; `reports.ts` for report periods and the shape of every report), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
 | `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/`, `db/` (migrations) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5), `locales/en.json` |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5; `money/` and `reports/` for Phase 6), `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
@@ -111,6 +118,13 @@ a reference only; no code is shared.
   return, void or failed delivery writes to them in its own transaction. A consigned product's payout rule comes from
   `consignmentTerms` (its latest receipt, else the consignor's usual rule); an e-shop line's commission rule from
   `eshopCommissionRule` (`services/products.ts`), which the product page uses too.
+- Reports (`services/reports.ts`) only read. Each returns figures and sections in the shared `ReportResult` shape,
+  and the web app shows any of them with one page, labelling columns from `reports.columns.*`. `reports.test.ts`
+  checks every report's totals against the ledgers, and `reports.speed.test.ts` times them over three years of
+  generated data: a new report, or a new kind of ledger entry, needs both. In SQL, `HAVING` sees a table's own
+  column before a result's alias of the same name (`amount`), so name sums there in full.
+- Setting-type permissions (FR-A3) are read into `req.ctx.permissions` for Users, and the browser gets them in
+  the status (`session.permissions`).
 - Sale money goes through `recordMoney` (`services/sales.ts`) into `sale_payments`, which is insert-only and signed:
   change, refunds, voids and failed deliveries are rows of their own.
 - Approvals (FR-A4): a service that needs one calls `useApproval` inside its saving transaction, so an approval is
