@@ -91,6 +91,9 @@ Section 16 lists what is taken from them.
   - The rule is for `SalesManager.exe` only, and also opens the next port, for the training copy (FR-B5).
   - If the network is public, Windows lets no other PC in. The installer can make it private, when the Admin ticks
     that it is the store's own network.
+  - Two PCs joined without a router (one cable, or a plain switch) are on a network Windows can't identify, which it
+    keeps public. For that case the installer has a second box: the rule then applies on any network, but only to PCs
+    on the local subnet. Both PCs then need fixed addresses (the offline guide, part 4).
 - **FR-D8** *(Should)* **HTTPS on the store network.** The installer makes a certificate for the main PC, and the
   clerk's PC is set once to trust it (a one-time step the Admin does in Windows). The clerk's browser can then use a
   webcam for customer and product photos (browsers allow cameras only on HTTPS or on the PC itself), and passwords

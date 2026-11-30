@@ -44,6 +44,8 @@ CloseApplications=no
 
 [Tasks]
 Name: privatenetwork; Description: "Make the network this PC is on private, so the clerk's PC can reach it (only if it is your store's own network)"; Flags: unchecked; Check: IsMainPc
+; Two PCs on a cable or a plain switch have no router, so Windows can't identify the network and keeps it public.
+Name: norouter; Description: "The two PCs are joined without a router (a cable or a plain switch): let the clerk's PC in although Windows calls such a network public (only PCs on the same local network)"; Flags: unchecked; Check: IsMainPc
 
 [InstallDelete]
 ; The web app's files have new names in each version.
@@ -218,6 +220,8 @@ begin
       + ' -OpenFrom ' + Trim(MainPage.Values[1]) + ' -OpenTo ' + Trim(MainPage.Values[2]);
     if WizardIsTaskSelected('privatenetwork') then
       Params := Params + ' -MakeNetworkPrivate';
+    if WizardIsTaskSelected('norouter') then
+      Params := Params + ' -AllowPublic';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode)
       or (ResultCode <> 0) then
       MsgBox('Sales Manager was installed, but setting up the service didn''t finish. '

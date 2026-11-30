@@ -2,7 +2,9 @@
   Sets up the main PC (FR-D1, FR-D4, FR-D7). The installer runs it as an administrator after copying the files.
 
   - The Windows service: installed (or reinstalled, on an update) and started.
-  - The firewall: the port is opened to SalesManager.exe on private networks only.
+  - The firewall: the port is opened to SalesManager.exe on private networks only. With -AllowPublic (two PCs joined
+    without a router, which Windows can't identify, so it keeps the network public), on any network, but only to PCs
+    on the same local network.
   - Power: the PC never sleeps or hibernates while plugged in.
   - Windows Update: its active hours are the store's opening hours, so it doesn't restart the PC while the store
     is open.
@@ -15,7 +17,8 @@ param(
   [int]$Port = 5180,
   [int]$OpenFrom = 8,
   [int]$OpenTo = 21,
-  [switch]$MakeNetworkPrivate
+  [switch]$MakeNetworkPrivate,
+  [switch]$AllowPublic
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,12 +47,27 @@ try {
   & $service install
   if ($LASTEXITCODE -ne 0) { throw "The service could not be installed (WinSW exit code $LASTEXITCODE)." }
 
-  # The firewall rule: this port, this program, private networks only.
+  # The firewall rule: this port, this program, private networks only; or, without a router, any network but only
+  # from the local one.
   Get-NetFirewallRule -Name 'SalesManager-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  New-NetFirewallRule -Name 'SalesManager-In' -DisplayName 'Sales Manager (store network)' `
-    -Description 'Lets the clerk''s PC reach Sales Manager on the store network.' `
-    -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port, ($Port + 1) -Profile Private -Program $exe | Out-Null
-  Write-Output "Firewall: ports $Port and $($Port + 1) (the training copy) open on private networks."
+  $rule = @{
+    Name        = 'SalesManager-In'
+    DisplayName = 'Sales Manager (store network)'
+    Description = 'Lets the clerk''s PC reach Sales Manager on the store network.'
+    Direction   = 'Inbound'
+    Action      = 'Allow'
+    Protocol    = 'TCP'
+    LocalPort   = @($Port, ($Port + 1))
+    Program     = $exe
+  }
+  if ($AllowPublic) {
+    New-NetFirewallRule @rule -Profile Any -RemoteAddress LocalSubnet | Out-Null
+    Write-Output "Firewall: ports $Port and $($Port + 1) (the training copy) open on any network, to PCs on the local network only."
+  }
+  else {
+    New-NetFirewallRule @rule -Profile Private | Out-Null
+    Write-Output "Firewall: ports $Port and $($Port + 1) (the training copy) open on private networks."
+  }
 
   if ($MakeNetworkPrivate) {
     Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' } | ForEach-Object {
@@ -58,7 +76,7 @@ try {
     }
   }
   $public = @(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' })
-  if ($public.Count -gt 0) {
+  if ($public.Count -gt 0 -and -not $AllowPublic) {
     Write-Output "Note: the network ""$($public[0].Name)"" is public, so the clerk's PC can't reach this PC until it is made private."
   }
 

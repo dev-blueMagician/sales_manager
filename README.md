@@ -9,6 +9,7 @@ to one PC by a key from the vendor.
 - Phases and schedule: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 - Trade terms: [docs/GLOSSARY.md](docs/GLOSSARY.md)
 - Guides: [the clerk](docs/guides/clerk-guide.md), [the Admin](docs/guides/admin-guide.md) and [the vendor](docs/guides/vendor-guide.md)
+- Working on a PC without internet: [the offline guide](docs/guides/offline-guide.md)
 
 ## Development
 
@@ -45,3 +46,13 @@ npm run package        # build\package\SalesManager-Setup-<version>.exe
 passphrase are in this repository. The installer is built with the vendor's real public key instead, from
 `Documents\SMKeygen` (made once with `npm run keygen -- init`, and kept outside the repository). The
 [vendor's guide](docs/guides/vendor-guide.md) has the whole procedure.
+
+## Working without internet
+
+```sh
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\offline\make-offline-kit.ps1
+```
+
+This makes `Documents\SalesManager-offline-kit`: the project with its history, `node_modules`, the portable Node 18,
+Inno Setup, pkg's Node base and the vendor key folder, each zipped, with a setup script for the PC without internet.
+The [offline guide](docs/guides/offline-guide.md) explains the rest.

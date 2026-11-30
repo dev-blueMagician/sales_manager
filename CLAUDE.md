@@ -66,6 +66,9 @@ a reference only; no code is shared.
   Not built: the *(Should)* HTTPS, the *(Could)* password on USB copies. Left: the vendor's real key pair and the
   installer built with it (so far only the mock-key installer is built), and the tests on the store's two PCs. 223 unit and API tests and 9 browser tests pass, and the browser tests pass against the
   packaged exe too. ESLint isn't set up yet; `tsc` runs strict.
+- 2026-11-29: the offline kit (`tools/offline`, `docs/guides/offline-guide.md`) for working where there is no
+  internet, and the installer's box for two PCs joined without a router (the firewall rule on any network, local
+  subnet only).
 - Still to do: the clerk trial of the sale screen (needs the store), and the worked examples checked by hand with the
   client. Next: the installation tests in the store, then Phase 8 (pilot).
 - The repository is on GitHub: https://github.com/dev-blueMagician/sales_manager (branch `main`).
@@ -91,6 +94,9 @@ a reference only; no code is shared.
     mock key, `-- --no-installer` to stop at `build\package\app`); `SM_E2E_EXE=1 npx playwright test` runs the
     browser tests against that exe. Needs `tools/package/vendor/WinSW-x64.exe` and Inno Setup 6 (in
     `C:\Users\a\tools\InnoSetup6`, or `ISCC` set). See `tools/package/README.md`.
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File tools\offline\make-offline-kit.ps1` makes the offline kit in
+    `Documents\SalesManager-offline-kit` (see `docs/guides/offline-guide.md`). On a PC without internet, never run
+    `npm install`: the kit's `node_modules` is all there is.
   - `SM_GUIDE_SCREENS=1 npx playwright test e2e/foundation.spec.ts e2e/guide-screens.spec.ts` retakes the guides'
     screenshots from the training copy, after `npm run build`.
 - Packaging tools pinned for Node 18: esbuild 0.25 (as Vite uses), @yao-pkg/pkg 6.13 (6.14+ needs Node 20) and
@@ -116,7 +122,8 @@ a reference only; no code is shared.
 | `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5; `money/` and `reports/` for Phase 6; `settings/BackupsPage.tsx` and `settings/TrainingPage.tsx` for Phase 7), `locales/en.json` |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `tools/package` | The release build (`src/build.ts`), the Inno Setup script, WinSW's configuration, the setup scripts and the icon; `vendor/` (downloaded WinSW) isn't committed. Output in `build/package` |
-| `docs/guides` | The clerk's, the Admin's and the vendor's guides, with screenshots in `images/` |
+| `tools/offline` | The offline kit: `make-offline-kit.ps1` (packs it), `setup-build-pc.ps1` with `Set up this PC.cmd` (runs on the PC without internet, needs no admin rights), `dev-shell.cmd` (a prompt with Node 18 first) |
+| `docs/guides` | The clerk's, the Admin's and the vendor's guides, and the offline guide, with screenshots in `images/` |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
 

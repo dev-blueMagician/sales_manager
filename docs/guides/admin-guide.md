@@ -21,7 +21,9 @@ can do all of that too. The pictures come from the training copy (see [Practisin
 2. Choose **The main PC**.
 3. Keep port **5180** unless your IT person says otherwise, and type the hours the store opens and closes.
 4. Tick **Make the network this PC is on private** only if it is your store's own network and the clerk's PC can't
-   reach this PC otherwise. (Windows only lets other PCs in on private networks.)
+   reach this PC otherwise. (Windows only lets other PCs in on private networks.) If the two PCs are joined without a
+   router (one cable, or a plain switch), tick **The two PCs are joined without a router** instead, and give both PCs
+   fixed addresses first (the [offline guide](offline-guide.md), part 4).
 5. Click **Install**. It sets up the Sales Manager service, the firewall, the power settings and Windows Update's
    active hours. At the end it shows the address the clerk's PC uses, such as `http://ADMIN-PC:5180`.
 

@@ -33,6 +33,7 @@ What the build PC needs, once:
 - pkg downloads its Node 18 base into `%USERPROFILE%\.pkg-cache` on the first build. Some antivirus programs
   quarantine that file, or new programs such as Inno Setup's; if the build stops at "Packing SalesManager.exe" or
   "Making the installer", allow those folders in the antivirus and build again.
+- A build PC without internet gets all of this from the offline kit: see the [offline guide](offline-guide.md).
 
 Then:
 
@@ -112,7 +113,7 @@ The reset code works once, on that PC only, and is logged too.
 | `C:\ProgramData\SalesManager` | `sales.db`, `licence.key`, `images\`, `backups\`, `training\` and `logs\`. The uninstaller keeps it. |
 | `…\logs\SalesManager.out.log`, `…err.log` | What the server wrote, kept by WinSW. `setup.log` is the installer's setup script. |
 | Windows Services | **Sales Manager** (`SalesManager`): starts automatically, restarts itself on failure. |
-| Firewall | **Sales Manager (store network)**: the port and the next one (the training copy), private networks only. |
+| Firewall | **Sales Manager (store network)**: the port and the next one (the training copy), private networks only; with the installer's no-router box ticked, any network, but only from the local subnet. |
 
 The server answers `http://localhost:5180/api/status` on the main PC. The Admin's **Settings → Audit log** shows who
 did what. A backup file (`.smbak`) is a zip holding `backup.json`, `sales.db` and the photos.
