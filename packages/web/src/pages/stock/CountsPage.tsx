@@ -208,8 +208,8 @@ export function CountPage() {
       )}
       <Space size="large" wrap style={{ marginBottom: 16 }}>
         <Statistic title={t('counts.progress')} value={`${[...counted.values()].filter((value) => value !== null).length} / ${data.rows.length}`} />
-        <Statistic title={t('counts.gains')} value={money(totals.gain)} valueStyle={{ color: '#389e0d' }} />
-        <Statistic title={t('counts.losses')} value={money(totals.loss)} valueStyle={{ color: '#cf1322' }} />
+        <Statistic title={t('counts.gains')} value={money(totals.gain)} valueStyle={{ color: 'var(--sm-success)' }} />
+        <Statistic title={t('counts.losses')} value={money(totals.loss)} valueStyle={{ color: 'var(--sm-error)' }} />
       </Space>
       <Space wrap style={{ marginBottom: 12 }}>
         <Segmented

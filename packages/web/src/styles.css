@@ -1,3 +1,23 @@
+/* The theme's colours, set by preferences.tsx from antd's theme; these are the light theme's, for the first paint. */
+:root {
+  --sm-bg-layout: #f5f5f5;
+  --sm-bg-container: #ffffff;
+  --sm-border: #d9d9d9;
+  --sm-border-secondary: #f0f0f0;
+  --sm-text: rgba(0, 0, 0, 0.88);
+  --sm-text-secondary: rgba(0, 0, 0, 0.65);
+  --sm-text-tertiary: rgba(0, 0, 0, 0.45);
+  --sm-text-quaternary: rgba(0, 0, 0, 0.25);
+  --sm-fill: rgba(0, 0, 0, 0.04);
+  --sm-primary: #3b5bdb;
+  --sm-error: #ff4d4f;
+  --sm-error-bg: #fff2f0;
+  --sm-error-border: #ffccc7;
+  --sm-success: #52c41a;
+  --sm-warning: #faad14;
+  --sm-radius: 6px;
+}
+
 html,
 body,
 #root {
@@ -6,7 +26,8 @@ body,
 }
 
 body {
-  background: #f5f6f8;
+  background: var(--sm-bg-layout);
+  color: var(--sm-text);
 }
 
 .centered-page {
@@ -33,7 +54,7 @@ body {
   position: fixed;
   inset: 0;
   z-index: 2000;
-  background: rgba(245, 246, 248, 0.86);
+  background: color-mix(in srgb, var(--sm-bg-layout) 86%, transparent);
   backdrop-filter: blur(6px);
 }
 
@@ -46,8 +67,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: #fff !important;
-  border-bottom: 1px solid #f0f0f0;
+  background: var(--sm-bg-container) !important;
+  border-bottom: 1px solid var(--sm-border-secondary);
   padding: 0 20px !important;
 }
 
@@ -70,19 +91,19 @@ body {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--sm-border);
   vertical-align: middle;
 }
 
 .input-affix {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--sm-text-tertiary);
 }
 
 .webcam-video {
   width: 100%;
   max-height: 60vh;
   background: #000;
-  border-radius: 6px;
+  border-radius: var(--sm-radius);
 }
 
 .photo-tile {
@@ -93,16 +114,16 @@ body {
 }
 
 .photo-tile .ant-image-img {
-  border-radius: 6px;
-  border: 1px solid #f0f0f0;
+  border-radius: var(--sm-radius);
+  border: 1px solid var(--sm-border-secondary);
 }
 
 .danger-zone {
   margin-top: 32px;
   padding: 16px;
-  border: 1px solid #ffccc7;
-  border-radius: 6px;
-  background: #fff2f0;
+  border: 1px solid var(--sm-error-border);
+  border-radius: var(--sm-radius);
+  background: var(--sm-error-bg);
 }
 
 /* A subcategory under its parent. */
@@ -117,8 +138,8 @@ body {
   width: 8px;
   height: 8px;
   margin: 0 8px 4px 0;
-  border-left: 1px solid rgba(0, 0, 0, 0.25);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+  border-left: 1px solid var(--sm-text-quaternary);
+  border-bottom: 1px solid var(--sm-text-quaternary);
 }
 
 /* Codes are kept in capitals; the hint in an empty field is not. */
@@ -167,15 +188,15 @@ body {
 }
 
 .sale-due {
-  color: #d4380d;
+  color: var(--sm-error);
 }
 
 .sale-change {
-  color: #389e0d;
+  color: var(--sm-success);
   font-size: 18px;
 }
 
-/* ---- Receipts (FR-S7) ---- */
+/* ---- Receipts (FR-S7): always black on white, as on paper ---- */
 .receipt {
   font-family: Consolas, 'Courier New', monospace;
   font-size: 12px;
@@ -253,7 +274,7 @@ body {
   display: flex;
   justify-content: center;
   padding: 12px;
-  background: #f5f5f5;
+  background: var(--sm-fill);
   max-height: 60vh;
   overflow: auto;
 }
@@ -319,7 +340,7 @@ body {
 .label-preview {
   max-height: 60vh;
   overflow: auto;
-  background: #f5f5f5;
+  background: var(--sm-fill);
   padding: 8px;
 }
 
@@ -356,14 +377,14 @@ body {
   display: block;
 }
 .chart-grid {
-  stroke: #f0f0f0;
+  stroke: var(--sm-border-secondary);
 }
 .chart-zero {
-  stroke: #bfbfbf;
+  stroke: var(--sm-border);
 }
 .chart-axis {
   font-size: 11px;
-  fill: #8c8c8c;
+  fill: var(--sm-text-tertiary);
 }
 .chart-legend {
   display: flex;
@@ -381,7 +402,7 @@ body {
   vertical-align: -1px;
 }
 .chart-empty {
-  color: #8c8c8c;
+  color: var(--sm-text-tertiary);
   padding: 24px 0;
   text-align: center;
 }

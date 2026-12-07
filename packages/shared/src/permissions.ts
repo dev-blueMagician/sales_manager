@@ -38,7 +38,7 @@ export const PERMISSIONS = {
   'suppliers.manage': 'admin',
   'purchases.manage': 'admin',
   'eshops.manage': 'admin',
-  'eshops.settlements': 'admin',
+  'eshops.payments': 'admin',
   'couriers.manage': 'admin',
   'consignment.manage': 'admin',
   'expenses.create': 'setting',

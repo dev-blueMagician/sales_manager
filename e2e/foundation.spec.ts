@@ -50,7 +50,7 @@ test('the Admin sets up the store and the clerk PC joins', async ({ page, browse
   // ---- First run (FR-A1) ----
   await expect(page.getByText('Set up Sales Manager')).toBeVisible();
   await page.getByLabel('Store name').fill('E2E Boutique');
-  await page.getByRole('combobox').click();
+  await page.locator('.ant-card').getByRole('combobox').click(); // the language picker is under the card
   await page.keyboard.type('Euro');
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Code')).toHaveValue('EUR');

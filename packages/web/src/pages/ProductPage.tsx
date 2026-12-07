@@ -1,6 +1,6 @@
 /**
  * One product (FR-G1 to FR-G3, FR-G12, FR-E2). The Admin edits its details, prices, sizes and colours, photos and
- * e-shop commissions; the clerk sees it without costs.
+ * e-shops (listed or not, the price there, the commission); the clerk sees it without costs.
  */
 import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, StarOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -30,7 +30,7 @@ import {
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { isPayoutRule, PayoutRuleInput, type PayoutValue } from '../components/PayoutRuleInput';
 import {
   AUDIENCES,
@@ -44,6 +44,7 @@ import {
   type PriceChange,
   type ProductCommissionPreview,
   type ProductDetail,
+  type ProductListing,
   type SizeScale,
   type VariantDetail,
 } from '@sm/shared';
@@ -480,7 +481,7 @@ function AdminProduct({ product }: { product: ProductDetail }) {
       <VariantsCard product={product} />
       <PhotosCard product={product} />
       {product.ownerSupplierId !== null && <ConsignmentTermsCard product={product} />}
-      <CommissionsCard product={product} />
+      <EshopsCard product={product} />
       <MovementsCard product={product} />
       <PriceHistoryCard product={product} />
     </Space>
@@ -727,53 +728,108 @@ function ConsignmentTermsCard({ product }: { product: ProductDetail }) {
   );
 }
 
-function CommissionsCard({ product }: { product: ProductDetail }) {
+interface EshopValues {
+  listings: Record<string, { listed: boolean; price: number | null }>;
+  rules: Record<string, CommissionValue | undefined>;
+}
+
+/**
+ * The product on each e-shop: whether it is listed there (advertised; the goods stay in the store), its price there,
+ * and the commission the e-shop takes on it (FR-E2).
+ */
+function EshopsCard({ product }: { product: ProductDetail }) {
   const { t } = useTranslation();
   const money = useMoney();
   const commissionText = useCommissionText();
-  const eshops = useEshops();
-  const [form] = Form.useForm<{ rules: Record<string, CommissionValue | undefined> }>();
+  const [form] = Form.useForm<EshopValues>();
   const { busy, run } = useAction();
+  const listings = useQuery({ queryKey: ['products', product.id, 'listings'], queryFn: () => api.get<ProductListing[]>(`/products/${product.id}/listings`) });
   const preview = useQuery({
     queryKey: ['products', product.id, 'commission-preview'],
     queryFn: () => api.get<ProductCommissionPreview[]>(`/products/${product.id}/commission-preview`),
   });
-  const active = (eshops.data ?? []).filter((eshop) => eshop.active);
-  if (active.length === 0) return null;
-  const initial: Record<string, CommissionValue | undefined> = {};
-  for (const eshop of active) {
-    const own = product.commissions?.find((rule) => rule.eshopId === eshop.id);
-    initial[String(eshop.id)] = own ? own.rule : { kind: 'percent', value: null };
+  const rows = listings.data ?? [];
+  if (listings.isSuccess && rows.length === 0) return null;
+  const initial: EshopValues = { listings: {}, rules: {} };
+  for (const row of rows) {
+    initial.listings[String(row.eshopId)] = { listed: row.listed, price: row.price };
+    const own = product.commissions?.find((rule) => rule.eshopId === row.eshopId);
+    initial.rules[String(row.eshopId)] = own ? own.rule : { kind: 'percent', value: null };
   }
-  const save = (values: { rules: Record<string, CommissionValue | undefined> }) => {
-    const rules = Object.entries(values.rules)
-      .filter(([, rule]) => rule && rule.value !== null)
-      .map(([eshopId, rule]) => ({ eshopId: Number(eshopId), rule }));
-    void run(() => api.put(`/products/${product.id}/commissions`, { rules }), { form, success: t('common.saved'), invalidate: KEYS });
-  };
+  const save = (values: EshopValues) =>
+    void run(
+      async () => {
+        // Each listing that changed, then the commissions: each is a change of its own.
+        for (const row of rows) {
+          const next = values.listings[String(row.eshopId)];
+          if (next && (next.listed !== row.listed || (next.price ?? null) !== row.price)) {
+            await api.put(`/products/${product.id}/listings/${row.eshopId}`, { listed: next.listed, price: next.price ?? null });
+          }
+        }
+        const rules = Object.entries(values.rules)
+          .filter(([, rule]) => rule && rule.value !== null)
+          .map(([eshopId, rule]) => ({ eshopId: Number(eshopId), rule }));
+        const key = (list: Array<{ eshopId: number; rule: { kind: string; value: number | null } }>) =>
+          JSON.stringify(list.map((item) => [item.eshopId, item.rule.kind, item.rule.value]).sort());
+        if (key(rules as Array<{ eshopId: number; rule: CommissionValue }>) !== key(product.commissions ?? [])) await api.put(`/products/${product.id}/commissions`, { rules });
+      },
+      { form, success: t('products.listingSaved'), invalidate: [...KEYS, ['eshops']] },
+    );
   const messages = { required: t('common.required'), invalid: t('common.percentInvalid') };
   return (
     <Card
-      title={t('products.commissions')}
+      title={t('products.listings')}
+      loading={listings.isLoading}
       extra={
         <Button type="primary" loading={busy} onClick={() => form.submit()}>
           {t('common.save')}
         </Button>
       }
     >
-      <Typography.Paragraph type="secondary">{t('products.commissionsHelp')}</Typography.Paragraph>
-      <Form name="productCommissions" form={form} onFinish={save} initialValues={{ rules: initial }} key={JSON.stringify(product.commissions)}>
-        <Table
+      <Typography.Paragraph type="secondary">
+        {t('products.listingsHelp')} {t('products.commissionsHelp')}
+      </Typography.Paragraph>
+      <Form<EshopValues> name="productEshops" form={form} onFinish={save} initialValues={initial} key={JSON.stringify([rows, product.commissions])}>
+        <Table<ProductListing>
           size="small"
-          rowKey="id"
+          rowKey="eshopId"
           pagination={false}
-          dataSource={active}
+          dataSource={rows}
+          scroll={{ x: true }}
           columns={[
-            { title: t('eshops.name'), dataIndex: 'name' },
+            {
+              title: t('eshops.name'),
+              render: (_value, row) => (
+                <Space direction="vertical" size={0}>
+                  <Link to={`/eshop-goods/${row.eshopId}`}>{row.eshopName}</Link>
+                  {row.listed && row.listedAt && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {t('products.listedSince', { date: dayjs(row.listedAt).format('YYYY-MM-DD') })}
+                    </Typography.Text>
+                  )}
+                </Space>
+              ),
+            },
+            {
+              title: t('products.listedOn'),
+              render: (_value, row) => (
+                <Form.Item name={['listings', String(row.eshopId), 'listed']} valuePropName="checked" style={{ marginBottom: 0 }}>
+                  <Checkbox aria-label={`${t('products.listedOn')} ${row.eshopName}`} disabled={!row.active && !row.listed} />
+                </Form.Item>
+              ),
+            },
+            {
+              title: t('products.eshopPrice'),
+              render: (_value, row) => (
+                <Form.Item name={['listings', String(row.eshopId), 'price']} rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { optional: true, min: 0 })]} style={{ marginBottom: 0 }}>
+                  <MoneyInput placeholder={money(product.sellingPrice)} style={{ width: 140 }} aria-label={`${t('products.eshopPrice')} ${row.eshopName}`} />
+                </Form.Item>
+              ),
+            },
             {
               title: t('products.commissionNow'),
-              render: (_value, eshop) => {
-                const now = preview.data?.find((item) => item.eshopId === eshop.id);
+              render: (_value, row) => {
+                const now = preview.data?.find((item) => item.eshopId === row.eshopId);
                 return now ? (
                   <Space>
                     {commissionText(now.rule, money)}
@@ -784,8 +840,8 @@ function CommissionsCard({ product }: { product: ProductDetail }) {
             },
             {
               title: t('products.commissionOwn'),
-              render: (_value, eshop) => (
-                <Form.Item name={['rules', String(eshop.id)]} rules={[commissionRule(messages, true)]} style={{ marginBottom: 0 }}>
+              render: (_value, row) => (
+                <Form.Item name={['rules', String(row.eshopId)]} rules={[commissionRule(messages, true)]} style={{ marginBottom: 0 }}>
                   <CommissionInput />
                 </Form.Item>
               ),
@@ -856,16 +912,16 @@ function PriceHistoryCard({ product }: { product: ProductDetail }) {
     <Card title={t('products.priceHistory')}>
       <Table<PriceChange>
         size="small"
-        rowKey={(row) => `${row.at}-${row.variantSku ?? ''}`}
+        rowKey={(row) => `${row.at}-${row.variantSku ?? ''}-${row.eshopName ?? ''}`}
         loading={history.isLoading}
         dataSource={history.data}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         columns={[
           { title: t('products.when'), render: (_value, row) => dayjs(row.at).format('YYYY-MM-DD HH:mm') },
           { title: t('products.who'), render: (_value, row) => row.username ?? '—' },
-          { title: t('products.variant'), render: (_value, row) => row.variantSku ?? t('products.wholeProduct') },
+          { title: t('products.variant'), render: (_value, row) => (row.eshopName ? <Tag color="blue">{t('products.priceOn', { name: row.eshopName })}</Tag> : (row.variantSku ?? t('products.wholeProduct'))) },
           { title: t('products.cost'), align: 'right', render: (_value, row) => (row.costPrice === null ? '—' : money(row.costPrice)) },
-          { title: t('products.sellingPrice'), align: 'right', render: (_value, row) => (row.sellingPrice === null ? '—' : money(row.sellingPrice)) },
+          { title: t('products.sellingPrice'), align: 'right', render: (_value, row) => (row.sellingPrice === null ? (row.eshopName ? t('eshopGoods.samePrice') : '—') : money(row.sellingPrice)) },
           { title: t('products.compareAt'), align: 'right', render: (_value, row) => (row.compareAtPrice === null ? '—' : money(row.compareAtPrice)) },
         ]}
       />

@@ -29,6 +29,7 @@ import type { Actor } from './audit';
 import { consignmentTerms, consignorEntry } from './consignment';
 import { eshopEntry, eshopRow, eshopTerms, type EshopRow } from './eshopAccounts';
 import { addAccountEntry, getCurrency, homeCurrency, rateOn } from './money';
+import { eshopPrice } from './eshopListings';
 import { eshopCommissionRule } from './products';
 import { likeText, made, nextNumber } from './records';
 import { getSalesSettings } from './settings';
@@ -205,10 +206,18 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
     if (!customer || customer.erased_at) throw fieldError('customerId', 'No such customer');
   }
 
+  // An e-shop order is priced at the e-shop's prices (goods management on e-shops).
+  let eshop: EshopRow | null = null;
+  if (input.channel === 'eshop') {
+    eshop = eshopRow(db, input.eshop!.eshopId) ?? null;
+    if (!eshop || eshop.active !== 1) throw fieldError('eshop.eshopId', 'Not an active e-shop');
+    if (exchange) throw conflict("An exchange can't be an e-shop order.");
+  }
+
   // Lines and their prices.
   const infos = input.lines.map((line, index) => variantInfo(db, line.variantId, `lines.${index}.variantId`));
   const listPrices = input.lines.map((line, index) => {
-    if (line.damageReportId === null) return infos[index]!.price;
+    if (line.damageReportId === null) return (eshop ? eshopPrice(db, eshop.id, infos[index]!.product_id) : null) ?? infos[index]!.price;
     const damaged = damagedLeft(db, line.damageReportId);
     if (!damaged || damaged.variantId !== line.variantId) throw fieldError(`lines.${index}.damageReportId`, 'Not on sale as damaged');
     if (damaged.left < line.quantity) throw fieldError(`lines.${index}.quantity`, `Only ${damaged.left} left at the damaged price`);
@@ -247,13 +256,7 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
     if (reasons.length > 0) needs.push({ kind: 'discount', value: largest, message: reasons.join(' ') });
   }
 
-  // An e-shop order: each line's commission by the rule that wins for it, and what the e-shop owes (FR-E2, FR-E4).
-  let eshop: EshopRow | null = null;
-  if (input.channel === 'eshop') {
-    eshop = eshopRow(db, input.eshop!.eshopId) ?? null;
-    if (!eshop || eshop.active !== 1) throw fieldError('eshop.eshopId', 'Not an active e-shop');
-    if (exchange) throw conflict("An exchange can't be an e-shop order.");
-  }
+  // An e-shop order: each line's commission by the rule that wins for it, which the store owes the e-shop (FR-E2, FR-E4).
   const commissionRules = eshop ? infos.map((info) => eshopCommissionRule(db, eshop!, info.product_id)) : null;
   const order = eshop
     ? eshopOrder(
@@ -330,10 +333,11 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
           totals.discount,
           deliveryFee,
           totals.total,
-          input.channel === 'delivery' ? settlement.due : 0,
+          input.channel === 'store' ? 0 : settlement.due,
           order?.commission ?? 0,
           order?.orderFee ?? 0,
-          order?.due ?? 0,
+          // What the e-shop owed for orders it was paid for, before e-shops became introducers (migration 9).
+          0,
           input.note,
           ...made(clock, actor),
         ).lastInsertRowid,
@@ -382,7 +386,7 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
       // What we owe the consignor, from now (FR-N2).
       if (found) consignorEntry(db, clock, actor, { consignorId: found.consignorId, kind: 'sale', amount: payout, saleLineId: lineId, date: today });
     });
-    if (eshop && order) eshopEntry(db, clock, actor, { eshopId: eshop.id, kind: 'order', amount: order.due, saleId: id, date: today });
+    if (eshop && order) eshopEntry(db, clock, actor, { eshopId: eshop.id, kind: 'order', amount: order.owed, saleId: id, date: today });
 
     // Money in, and change out.
     if (exchange && creditUsed > 0) {
@@ -429,7 +433,7 @@ export function createSale(db: Db, clock: Clock, seller: Seller, input: SaleInpu
         input.delivery.courierId,
         input.delivery.fee,
         input.delivery.courierCost,
-        input.channel === 'delivery' ? settlement.due : 0,
+        input.channel === 'store' ? 0 : settlement.due,
         input.delivery.note,
         ...made(clock, actor),
       );
@@ -489,8 +493,8 @@ export function failSale(db: Db, clock: Clock, actor: Actor, saleId: number): vo
 }
 
 /**
- * A sale undone by a void or a failed delivery no longer owes its consignors anything (FR-N4), and the e-shop no longer
- * owes for the order. On a failed delivery the e-shop keeps its fee per order and its share of the commission (FR-E5).
+ * A sale undone by a void or a failed delivery no longer owes its consignors anything (FR-N4), nor the e-shop its
+ * commission. On a failed delivery the e-shop keeps its fee per order and its share of the commission (FR-E5).
  */
 function cancelOwed(db: Db, clock: Clock, actor: Actor, saleId: number, kind: 'void' | 'failed', today: string): void {
   const lines = db.prepare('SELECT id, consignor_id, payout, commission FROM sale_lines WHERE sale_id = ?').all(saleId) as Array<{
@@ -502,16 +506,29 @@ function cancelOwed(db: Db, clock: Clock, actor: Actor, saleId: number, kind: 'v
   for (const line of lines) {
     if (line.consignor_id !== null) consignorEntry(db, clock, actor, { consignorId: line.consignor_id, kind, amount: -line.payout, saleLineId: line.id, date: today });
   }
-  const sale = db.prepare('SELECT eshop_id, eshop_due, eshop_order_fee FROM sales WHERE id = ?').get(saleId) as { eshop_id: number | null; eshop_due: number; eshop_order_fee: number };
-  if (sale.eshop_id === null) return;
+  const sale = db.prepare('SELECT eshop_id, eshop_commission, eshop_order_fee FROM sales WHERE id = ?').get(saleId) as {
+    eshop_id: number | null;
+    eshop_commission: number;
+    eshop_order_fee: number;
+  };
+  if (sale.eshop_id === null || paidToEshop(db, saleId)) return;
+  const owed = sale.eshop_commission + sale.eshop_order_fee;
   if (kind === 'void') {
-    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: -sale.eshop_due, saleId, date: today });
+    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: -owed, saleId, date: today });
   } else {
     const terms = eshopTerms(eshopRow(db, sale.eshop_id)!);
     const lineCommission = lines.reduce((sum, line) => sum + line.commission, 0);
-    const failed = eshopFailed({ due: sale.eshop_due, orderFee: sale.eshop_order_fee, lineCommission }, terms.returnKeepBasisPoints);
-    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: failed.change, fee: failed.kept, saleId, date: today });
+    const failed = eshopFailed({ owed, orderFee: sale.eshop_order_fee, lineCommission }, terms.returnKeepBasisPoints);
+    eshopEntry(db, clock, actor, { eshopId: sale.eshop_id, kind, amount: failed.change, kept: failed.kept, saleId, date: today });
   }
+}
+
+/**
+ * An e-shop order from before e-shops became introducers (migration 9): the e-shop took the customer's money, and the
+ * order is in the old ledger only. Such orders are left as they were.
+ */
+export function paidToEshop(db: Db, saleId: number): boolean {
+  return db.prepare('SELECT 1 FROM eshop_entries WHERE sale_id = ? LIMIT 1').get(saleId) !== undefined;
 }
 
 // ---- Reading ----
@@ -736,7 +753,8 @@ export function getSale(db: Db, clock: Clock, id: number, admin: boolean): SaleD
     delivery: deliveryOfSale(db, id),
     returns: returns.map((r) => ({ id: r.id, number: r.number, date: r.return_date, credit: r.credit })),
     voidBlock: voidBlock(db, { id, status: row.status, sale_date: row.sale_date }, localDate(clock.now())),
-    ...(admin && row.channel === 'eshop' ? { eshopCommission: row.eshop_commission, eshopOrderFee: row.eshop_order_fee, eshopDue: row.eshop_due } : {}),
+    ...(admin && row.channel === 'eshop' ? { eshopCommission: row.eshop_commission, eshopOrderFee: row.eshop_order_fee } : {}),
+    ...(row.channel === 'eshop' && paidToEshop(db, id) ? { paidToEshop: true, ...(admin ? { eshopDue: row.eshop_due } : {}) } : {}),
   };
 }
 

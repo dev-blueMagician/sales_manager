@@ -298,13 +298,14 @@ const DOC_NUMBER = `CASE e.doc_type
     WHEN 'handover' THEN (SELECT number FROM courier_handovers WHERE id = e.doc_id)
     WHEN 'consignor_payout' THEN (SELECT number FROM consignor_payouts WHERE id = e.doc_id)
     WHEN 'eshop_settlement' THEN (SELECT number FROM eshop_settlements WHERE id = e.doc_id)
+    WHEN 'eshop_payment' THEN (SELECT number FROM eshop_payments WHERE id = e.doc_id)
     WHEN 'expense' THEN (SELECT number FROM expenses WHERE id = e.doc_id)
     WHEN 'money_movement' THEN (SELECT number FROM money_movements WHERE id = e.doc_id)
     ELSE NULL END`;
 
 export function accountHistory(db: Db, accountId: number, from: string | null, to: string | null): AccountHistory {
   const account = getMoneyAccount(db, accountId);
-  if (!account) throw notFound('That account');
+  if (!account) throw notFound('That money account');
   const rows = db
     .prepare(`SELECT e.id, e.business_date, e.kind, e.doc_type, e.doc_id, e.amount, ${DOC_NUMBER} AS doc_number FROM account_entries e WHERE e.account_id = ? ORDER BY e.business_date, e.id`)
     .all(accountId) as Array<{ id: number; business_date: string; kind: string; doc_type: string; doc_id: number; amount: number; doc_number: string | null }>;

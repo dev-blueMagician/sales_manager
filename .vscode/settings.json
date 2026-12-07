@@ -1,0 +1,7 @@
+{
+  // The project needs Node 18 (see CLAUDE.md), but a PC's default node may be newer: VS Code's terminals put the
+  // portable Node 18 first, where the offline kit and the setup put it.
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:USERPROFILE}\\tools\\node-v18.20.8-win-x64;${env:PATH}"
+  }
+}

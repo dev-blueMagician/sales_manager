@@ -181,6 +181,9 @@ Activate it with the mock key:
   - start it again afterwards with `net start SalesManager`.
 
   `npm test` and `npm run e2e` use other ports, so they work alongside it.
+- **Looking at the data with Navicat 16:** read `docs\guides\navicat-guide.md` in the project first. The store's
+  data is `C:\ProgramData\SalesManager\sales.db` on the main PC; while you develop, it is `.data\sales.db` in the
+  project folder. Make a backup before changing anything.
 
 ## 4. Joining the two PCs
 

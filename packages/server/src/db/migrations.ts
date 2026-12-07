@@ -1,7 +1,10 @@
 /**
  * Database migrations. Each entry runs once, in order, inside a transaction; PRAGMA user_version records how many
- * have run. Never edit a migration that has shipped: add a new one.
+ * have run. Never edit a migration that has shipped: add a new one. Tables made by migrations 1 to 6 were STRICT;
+ * migration 8 took that off (for Navicat 16), so new tables are made without it.
  */
+import { AMBIGUOUS_SYMBOLS } from '@sm/shared';
+import type { Db } from './database';
 
 /** When a row was made, by whom and on which device (FR-A9). Part of shipped migrations: never change it. */
 const MADE = 'created_at TEXT NOT NULL, created_by INTEGER REFERENCES users (id), created_device INTEGER REFERENCES devices (id)';
@@ -1013,7 +1016,135 @@ const MONEY_AND_REPORTS = `
   CREATE INDEX deliveries_created ON deliveries (created_at);
 `;
 
-export const migrations: string[] = [
+/**
+ * 7: currency symbols that read as another currency's (a Hong Kong dollar price shown as "$ 100.00"), corrected where
+ * the store kept the short symbol the app suggested. A symbol the Admin typed differently is left alone.
+ */
+const CLEAR_SYMBOLS = Object.entries(AMBIGUOUS_SYMBOLS)
+  .map(([code, [narrow, clear]]) => `UPDATE currencies SET symbol = '${clear}' WHERE code = '${code}' AND symbol = '${narrow}';`)
+  .join('\n');
+
+/**
+ * 8: the STRICT keyword taken off every table, so that SQLite before 3.37 (2021) can open the file, as Navicat 16
+ * does with its own SQLite. STRICT only checks types when rows are written; the file's format is the same, so this is
+ * SQLite's documented way of changing a table's definition in place (writable_schema, then a new schema version).
+ * Every column is INTEGER or TEXT, which keep their meaning without it, and the server checks every value anyway.
+ * New tables are made without STRICT.
+ */
+function withoutStrict(db: Db): void {
+  // LIKE would also find "ON DELETE RESTRICT"; the keyword is only ever at the end.
+  const strict = /\)\s*STRICT\s*(,\s*WITHOUT ROWID\s*)?$/i;
+  const tables = (db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND sql IS NOT NULL").all() as { name: string; sql: string }[]).filter((table) => strict.test(table.sql));
+  if (tables.length === 0) return;
+  const version = db.pragma('schema_version', { simple: true }) as number;
+  db.unsafeMode(true); // better-sqlite3 otherwise keeps SQLite's defensive mode on, which forbids writable_schema
+  try {
+    db.pragma('writable_schema = ON');
+    const update = db.prepare("UPDATE sqlite_schema SET sql = ? WHERE type = 'table' AND name = ?");
+    for (const table of tables) {
+      const relaxed = table.sql.replace(/\)\s*STRICT\s*,\s*WITHOUT ROWID\s*$/i, ') WITHOUT ROWID').replace(/\)\s*STRICT\s*$/i, ')');
+      if (relaxed === table.sql) throw new Error(`Table ${table.name} ends in an unexpected way; its STRICT keyword was left on.`);
+      update.run(relaxed, table.name);
+    }
+    db.pragma(`schema_version = ${version + 1}`);
+    db.pragma('writable_schema = OFF');
+  } finally {
+    db.unsafeMode(false);
+  }
+  const check = db.pragma('quick_check', { simple: true });
+  if (check !== 'ok') throw new Error(`The database check failed after taking STRICT off: ${String(check)}`);
+}
+
+/**
+ * 9: e-shops as introducers (client change of 2026-12-06). E-shops only advertise our goods: the customer pays the
+ * store, as for any delivery, and the store pays each e-shop its commission later. So the store now owes the e-shops
+ * (eshop_commission_entries, insert-only, in the home currency) and pays them (eshop_payments).
+ *
+ * E-shop orders entered before this were paid to the e-shop. Their rows stay in eshop_entries and eshop_settlements,
+ * which nothing writes to or counts any more: no store traded that way, so they hold test and training data only.
+ *
+ * Products are listed on e-shops, each with its own price there (null: the store price). A listing taken off keeps
+ * its row with listed = 0. E-shop prices go into the price history with the e-shop's id.
+ */
+const ESHOPS_AS_INTRODUCERS = `
+  CREATE TABLE eshop_payments (
+    id                INTEGER PRIMARY KEY,
+    number            TEXT NOT NULL UNIQUE,
+    eshop_id          INTEGER NOT NULL REFERENCES eshops (id),
+    payment_date      TEXT NOT NULL,
+    account_id        INTEGER REFERENCES money_accounts (id),
+    currency_code     TEXT NOT NULL REFERENCES currencies (code),
+    amount            INTEGER NOT NULL CHECK (amount >= 0),
+    rate              INTEGER NOT NULL CHECK (rate > 0),
+    home_amount       INTEGER NOT NULL CHECK (home_amount >= 0),
+    difference        INTEGER NOT NULL DEFAULT 0,
+    difference_reason TEXT,
+    reference         TEXT,
+    note              TEXT,
+    reversed_at       TEXT,
+    reversed_by       INTEGER REFERENCES users (id),
+    reversal_reason   TEXT,
+    ${MADE},
+    CHECK (amount > 0 OR difference <> 0),
+    CHECK ((amount = 0) = (account_id IS NULL)),
+    CHECK ((difference = 0) = (difference_reason IS NULL)),
+    CHECK ((reversed_at IS NULL) = (reversal_reason IS NULL))
+  );
+  CREATE INDEX eshop_payments_eshop ON eshop_payments (eshop_id, payment_date);
+
+  -- What the store owes each e-shop: + an order's commission and fee, - commission given back on returns, failed
+  -- deliveries and voids, - payments. kept is the commission the e-shop keeps on goods that came back (D3).
+  CREATE TABLE eshop_commission_entries (
+    id            INTEGER PRIMARY KEY,
+    eshop_id      INTEGER NOT NULL REFERENCES eshops (id),
+    kind          TEXT NOT NULL CHECK (kind IN ('order', 'return', 'void', 'failed', 'payment', 'difference', 'payment_reversal')),
+    amount        INTEGER NOT NULL,
+    kept          INTEGER NOT NULL DEFAULT 0 CHECK (kept >= 0),
+    sale_id       INTEGER REFERENCES sales (id),
+    return_id     INTEGER REFERENCES customer_returns (id),
+    payment_id    INTEGER REFERENCES eshop_payments (id),
+    business_date TEXT NOT NULL,
+    ${MADE},
+    CHECK (amount <> 0 OR kept <> 0)
+  );
+  CREATE INDEX eshop_commission_entries_eshop ON eshop_commission_entries (eshop_id, business_date);
+  CREATE INDEX eshop_commission_entries_sale ON eshop_commission_entries (sale_id);
+  ${insertOnly('eshop_commission_entries', 'What the store owes e-shops')}
+
+  CREATE TABLE eshop_listings (
+    eshop_id   INTEGER NOT NULL REFERENCES eshops (id),
+    product_id INTEGER NOT NULL REFERENCES products (id),
+    listed     INTEGER NOT NULL DEFAULT 1 CHECK (listed IN (0, 1)),
+    price      INTEGER CHECK (price >= 0),
+    listed_at  TEXT,
+    updated_at TEXT NOT NULL,
+    updated_by INTEGER REFERENCES users (id),
+    PRIMARY KEY (eshop_id, product_id)
+  );
+  CREATE INDEX eshop_listings_product ON eshop_listings (product_id);
+
+  ALTER TABLE price_changes ADD COLUMN eshop_id INTEGER REFERENCES eshops (id);
+`;
+
+/**
+ * 10: purchases paid from several accounts, in any currency (client change of 2026-12-06). A payment to a supplier
+ * still holds what it pays off in the purchases' currency (currency_code, amount, rate); when the money left an
+ * account in another currency, account_currency and account_amount hold what left it. Both are empty otherwise.
+ */
+const SUPPLIER_PAYMENTS_IN_ANY_CURRENCY = `
+  ALTER TABLE supplier_payments ADD COLUMN account_currency TEXT REFERENCES currencies (code);
+  ALTER TABLE supplier_payments ADD COLUMN account_amount INTEGER CHECK (account_amount IS NULL OR account_amount > 0);
+`;
+
+/** 11: each user's language and appearance (client change of 2026-12-06), as JSON; see readPreferences. */
+const USER_PREFERENCES = `
+  ALTER TABLE users ADD COLUMN preferences TEXT NOT NULL DEFAULT '{}';
+`;
+
+/** A migration: SQL, or for the rare change SQL can't make, a function given the database. Both run in a transaction. */
+export type Migration = string | ((db: Db) => void);
+
+export const migrations: Migration[] = [
   // 1: foundation (Phase 1)
   `
   CREATE TABLE settings (
@@ -1103,4 +1234,10 @@ export const migrations: string[] = [
   SELLING,
   CONSIGNMENT_AND_ESHOPS,
   MONEY_AND_REPORTS,
+  // 7 to 11: client changes of 2026-12-06 (Phase 9)
+  CLEAR_SYMBOLS,
+  withoutStrict,
+  ESHOPS_AS_INTRODUCERS,
+  SUPPLIER_PAYMENTS_IN_ANY_CURRENCY,
+  USER_PREFERENCES,
 ];

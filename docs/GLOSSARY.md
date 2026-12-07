@@ -6,7 +6,7 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 
 | In the request | Term used | Why |
 | --- | --- | --- |
-| Consignment Sales (contract with e-shops, fee 5–10%) | **E-shop sales** (marketplace sales) | The e-shop lists the store's goods and takes orders, but never holds the goods. In consignment the goods are handed over to the seller, so this isn't consignment: the e-shop is a marketplace that takes a commission. |
+| Consignment Sales (contract with e-shops, fee 5–10%) | **E-shop sales** (marketplace sales) | The e-shop advertises the store's goods and passes on orders, but never holds the goods or the money. In consignment the goods are handed over to the seller, so this isn't consignment: the e-shop is an **introducer** paid a commission. |
 | Sales on behalf of others | **Consignment in** | The store is the *consignee*: it sells someone else's goods and pays them after the sale. This is how consignment shops work; in the UK it is also called "sale or return". |
 | Provider | **Supplier**; for consignment in, **consignor** | "Supplier" is the usual word. |
 | Kind | **Category** | |
@@ -23,6 +23,12 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 | Goods management | **Products** | |
 | Buying on credit | **Buying on credit**; what the store owes is **accounts payable** | |
 | Machine number | **Machine code** | |
+| E-shops "don't take the goods price" | E-shops **don't collect the customer's payment** | The customer pays the store; the store pays the e-shop its commission. |
+| Registered on an e-shop | **Listed** on an e-shop | |
+| Cache | **Cash** | |
+| Navicate | **Navicat** | The database tool (Navicat 16). |
+| UI style | **Appearance**: theme, accent colour, spacing, text size, corners | |
+| Multi-language | **Languages**: English, Simplified Chinese, Russian | |
 
 ## Ways of selling
 
@@ -30,14 +36,19 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **Channel**: where a sale happens: the store, delivery, or a particular e-shop.
 - **Consignment**: goods are handed to someone else to sell, but stay the property of their owner until they are
   sold. The owner is the **consignor**; the one who sells them is the **consignee**.
-- **E-shop sale** (marketplace sale): an order an e-shop takes for the store's goods. The store keeps the goods and
-  delivers them, and the e-shop keeps a commission. (If an e-shop held the store's goods and sold them from its own
-  stock, that would be *consignment out*. This store doesn't do that.)
+- **E-shop sale** (marketplace sale): an order an e-shop passes on for the store's goods. The store keeps the goods
+  and delivers them, the customer pays the store, and the store owes the e-shop a commission. (If an e-shop held the
+  store's goods and sold them from its own stock, that would be *consignment out*. This store doesn't do that.)
+- **Introducer**: someone who brings a customer and is paid a commission for it, without selling anything
+  themselves. Here, the e-shops.
+- **Listing**: a product shown for sale on an e-shop. A listed product can have its own **e-shop price**, different
+  from the store price; it is still sold in the store as well.
 - **Consignment in**: the store is the consignee. A consignor leaves goods at the store; the store sells them and pays
   the consignor after each sale. Unsold goods go back.
 - **Marketplace**: a website where many sellers list their goods. Treated here like an e-shop.
-- **Commission**: the part of the price that the e-shop keeps, as a % or a fixed amount per item. Example: an e-shop
-  sells a dress for 1,000 at 8%; it keeps 80 and owes the store 920.
+- **Commission**: what the store pays an e-shop for an order it brought, as a % of the price or a fixed amount per
+  item, sometimes with a fee per order. Example: an e-shop passes on an order for a dress at 1,000 at 8%; the customer
+  pays the store 1,000, and the store owes the e-shop 80.
 - **Commission rule**: which commission applies to an item. The most specific one wins: the product's own rule on
   that e-shop, then its category's, then the e-shop's default.
 - **Payout**: the money paid to a consignor for their items that were sold.
@@ -50,8 +61,8 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **Split**: a % payout rule written as two numbers, such as 60/40: one side gets 60% and the other 40%. The
   agreement says which side is which.
 - **Minimum price**: the lowest price a consignor agrees their item may be sold for.
-- **Settlement**: when an e-shop pays the store what it owes for a period: the orders it took the customer's money
-  for, less its commission.
+- **Commission payment**: the store paying an e-shop the commission it owes for a period's orders. (Before
+  2026-12-06 e-shops took the customer's money, and a **settlement** was the e-shop paying the store.)
 - **Statement**: a list of everything between the store and one supplier, e-shop or consignor over a period, with
   the balance after each entry.
 - **Ageing** (of consigned items): how long they have been in the store unsold.
@@ -117,13 +128,14 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **Payment method**: how a customer pays: cash, a particular card, bank transfer, e-wallet.
 - **Merchant fee**: the % the card company or bank takes from each card payment.
 - **Money account**: where money is: the cash drawer (one per currency), a card or bank account, an e-wallet.
-- **Accounts payable**: money the store owes: to suppliers for goods bought on credit, and to consignors for their
-  goods that were sold.
-- **Accounts receivable**: money owed to the store: by e-shops for orders where they took the customer's money, and
-  the COD cash couriers still hold.
+- **Accounts payable**: money the store owes: to suppliers for goods bought on credit, to consignors for their goods
+  that were sold, and to e-shops for their commission.
+- **Accounts receivable**: money owed to the store: the COD cash couriers still hold.
 - **Payment terms**: how many days the store has to pay a supplier, such as 30 days.
 - **Due date**: the day a payment must be made: the invoice date plus the payment terms.
 - **Allocation**: which purchases a payment pays off.
+- **Pays off**: for a payment in another currency than the purchases, the amount of the purchases' currency it
+  settles, worked out at the day's rates or as agreed with the supplier.
 - **Credit note**: a document that reduces what the store owes a supplier, for example after a return.
 - **Owner's money**: money the owner puts into or takes out of the business. It isn't an expense.
 
@@ -140,7 +152,7 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **Average sale** (average basket): net sales divided by the number of sales.
 - **Return rate**: returned items as a % of items sold.
 - **Assets**: what the store has: cash, bank balances, stock at cost, and money owed to it.
-- **Liabilities**: what the store owes: to suppliers and consignors.
+- **Liabilities**: what the store owes: to suppliers, consignors and e-shops.
 - **Net assets**: assets less liabilities.
 
 ## People, licence and system
@@ -149,8 +161,8 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **User**: the sales clerk, who enters the day's transactions.
 - **Customer**: a person who buys. A profile is optional, but height and weight are recorded on every sale.
 - **Supplier**: a business the store buys goods from. **Consignor**: a supplier whose goods the store sells for them.
-- **E-shop**: an online shop or marketplace that takes orders for the store's goods, for a commission. It doesn't
-  hold the goods; the store delivers them.
+- **E-shop**: an online shop or marketplace that advertises the store's goods and passes on orders, for a
+  commission. It doesn't hold the goods or take the money; the store delivers them and the customer pays the store.
 - **Courier**: a person or company that delivers goods to customers.
 - **Vendor**: whoever sells and licenses the app (you), and runs SMKeygen.
 - **Machine code**: a code worked out from the main PC's Windows and system disk, which identifies that PC.
@@ -169,3 +181,6 @@ The trade terms used in [REQUIREMENTS.md](REQUIREMENTS.md) and in the app, in pl
 - **Backup / restore**: a copy of all the data, and putting that copy back.
 - **3-2-1 rule**: the usual advice for backups: three copies of the data, on two kinds of storage, with one kept
   somewhere else.
+- **Theme**: the screen's colours: light, dark, or following Windows. **Accent colour**: the colour of buttons,
+  links and the selected menu item.
+- **Navicat**: a program for looking at and changing databases directly, outside the app.

@@ -52,7 +52,7 @@ export function SupplierAccountPage() {
               <Card size="small" title={balance.currencyCode}>
                 <Space size="large" wrap>
                   <Statistic title={balance.owed < 0 ? t('supplierAccount.theyOwe') : t('supplierAccount.weOwe')} value={formatIn(Math.abs(balance.owed), balance.currencyCode)} />
-                  <Statistic title={t('supplierAccount.overdue')} value={formatIn(balance.overdue, balance.currencyCode)} valueStyle={balance.overdue > 0 ? { color: '#cf1322' } : undefined} />
+                  <Statistic title={t('supplierAccount.overdue')} value={formatIn(balance.overdue, balance.currencyCode)} valueStyle={balance.overdue > 0 ? { color: 'var(--sm-error)' } : undefined} />
                   <Statistic title={t('supplierAccount.dueSoon')} value={formatIn(balance.dueSoon, balance.currencyCode)} />
                   {balance.credit > 0 && <Statistic title={t('supplierAccount.credit')} value={formatIn(balance.credit, balance.currencyCode)} />}
                 </Space>

@@ -3,6 +3,7 @@ import { Router } from 'express';
 import {
   changePasswordSchema,
   createUserSchema,
+  preferencesSchema,
   setPinSchema,
   setUserPasswordSchema,
   updateUserSchema,
@@ -22,6 +23,7 @@ import {
   passwordIsUsername,
   setPassword,
   setPin,
+  setPreferences,
   toUserSummary,
 } from '../services/users';
 
@@ -49,6 +51,13 @@ export function accountRoutes(deps: AppDeps): Router {
     events.endSessions(ended, 'password_changed');
     writeAudit(db, clock, actorOf(req), 'account.password_changed');
     res.json({ ok: true });
+  });
+
+  /** My language and appearance; also while a new password is still to be chosen. */
+  router.put('/me/preferences', guard(undefined, { allowUnregistered: true, allowPasswordChange: true }), (req, res) => {
+    const input = parseInput(preferencesSchema, req.body);
+    setPreferences(db, req.ctx.user!.id, input);
+    res.json(input);
   });
 
   router.post('/me/pin', guard('users.manage'), async (req, res) => {

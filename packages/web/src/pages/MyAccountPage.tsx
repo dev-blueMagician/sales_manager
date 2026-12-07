@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StatusResponse } from '@sm/shared';
 import { api, queryClient } from '../api';
+import { AppearanceForm } from '../components/AppearanceForm';
 import { useNotify } from '../notify';
 import { ChangePasswordForm } from './SessionPages';
 
@@ -14,6 +15,9 @@ export function MyAccountPage({ status }: { status: StatusResponse }) {
       <Typography.Title level={3} className="page-title">
         {t('account.title')}
       </Typography.Title>
+      <Card title={t('appearance.title')}>
+        <AppearanceForm />
+      </Card>
       <Card title={t('account.password')}>
         <ChangePasswordForm />
       </Card>

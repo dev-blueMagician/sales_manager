@@ -67,6 +67,33 @@ export function fromHome(homeAmount: number, homeDecimals: number, rate: number,
   return small(divRound(numerator, denominator));
 }
 
+/**
+ * Converts an amount from one currency to another through their rates to the home currency, in one rounding: such as
+ * what USD 100.00 pays off of a purchase in CNY.
+ */
+export function convertCurrency(amount: number, from: { decimals: number; rate: number }, to: { decimals: number; rate: number }): number {
+  checkDecimals(from.decimals);
+  checkDecimals(to.decimals);
+  if (!(from.rate > 0) || !(to.rate > 0)) throw new MoneyError('The rate must be positive');
+  const numerator = big(amount, 'The amount') * big(from.rate, 'The rate') * 10n ** BigInt(to.decimals);
+  const denominator = big(to.rate, 'The rate') * 10n ** BigInt(from.decimals);
+  return small(divRound(numerator, denominator));
+}
+
+/**
+ * The rate of `to` that makes `toAmount` worth as much as `fromAmount` at `from.rate`: the rate an exchange worked out
+ * at, such as when a supplier takes USD 100.00 for CNY 720.00. At least the smallest rate.
+ */
+export function impliedRate(fromAmount: number, from: { decimals: number; rate: number }, toAmount: number, toDecimals: number): number {
+  checkDecimals(from.decimals);
+  checkDecimals(toDecimals);
+  if (!(toAmount > 0)) throw new MoneyError('The amount must be positive');
+  const numerator = big(fromAmount, 'The amount') * big(from.rate, 'The rate') * 10n ** BigInt(toDecimals);
+  const denominator = big(toAmount, 'The amount') * 10n ** BigInt(from.decimals);
+  const rate = small(divRound(numerator, denominator));
+  return Math.max(1, rate);
+}
+
 /** `basisPoints` per 10,000 of `amount`, rounded half away from zero. 8% of 1,000.00 is percentOf(100000, 800). */
 export function percentOf(amount: number, basisPoints: number): number {
   return small(divRound(big(amount, 'The amount') * big(basisPoints, 'The percentage'), BigInt(PERCENT_SCALE)));

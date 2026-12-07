@@ -13,6 +13,7 @@ import {
   type StockListResponse,
   type SupplierAccount,
   type SupplierBalance,
+  type SupplierPaymentSummary,
   type SupplierStatement,
   type VariantHit,
 } from '@sm/shared';
@@ -92,7 +93,7 @@ describe('stock ledger and average cost (FR-G4, FR-G6)', () => {
   });
 
   it("can't be edited or deleted, even directly in the database", async () => {
-    await purchase({ paidNow: { accountId: ids.bank, amount: 1_000 } });
+    await purchase({ payments: [{ accountId: ids.bank, amount: 1_000 }] });
     expect(() => t.db.prepare('UPDATE stock_movements SET quantity = 99').run()).toThrow(/cannot be changed/);
     expect(() => t.db.prepare('DELETE FROM stock_movements').run()).toThrow(/cannot be changed/);
     expect(() => t.db.prepare('DELETE FROM purchase_lines').run()).toThrow(/cannot be changed/);
@@ -132,7 +133,7 @@ describe('stock ledger and average cost (FR-G4, FR-G6)', () => {
 
 describe('buying on credit (FR-P2, FR-P3)', () => {
   it('records a part paid now, then pays the oldest due first, and keeps the rest as credit', async () => {
-    const first = await purchase({ paidNow: { accountId: ids.bank, amount: 3_000 } });
+    const first = await purchase({ payments: [{ accountId: ids.bank, amount: 3_000 }] });
     expect(first).toMatchObject({ open: 5_000 });
     expect(first.allocations).toEqual([expect.objectContaining({ kind: 'payment', amount: 3_000 })]);
     const second = await purchase({ date: '2026-11-28', lines: [{ variantId: scarf(), quantity: 5, unitCost: 600 }] });
@@ -174,15 +175,52 @@ describe('buying on credit (FR-P2, FR-P3)', () => {
     await checkInvariants();
   });
 
-  it('refuses paying from an account in another currency', async () => {
+  it('is paid from several accounts, in several currencies', async () => {
     await main.post('/api/currencies', { code: 'EUR', name: 'Euro', symbol: '€', decimals: 2 }).expect(201);
     await main.put('/api/currencies/EUR/rates', { date: '2026-11-27', rate: parseRate('1.10') }).expect(200);
-    const refused = await main
-      .post('/api/purchases', { supplierId: ids.supplier, date: '2026-11-27', currencyCode: 'EUR', lines: [{ variantId: scarf(), quantity: 1, unitCost: 100 }], paidNow: { accountId: ids.bank, amount: 100 } })
-      .expect(400);
-    expect(refused.body.error.details.fields['paidNow.accountId']).toContain('EUR');
-    const noRate = await main.post('/api/purchases', { supplierId: ids.supplier, date: '2026-11-20', currencyCode: 'EUR', lines: [{ variantId: scarf(), quantity: 1, unitCost: 100 }] }).expect(400);
+    const accounts = await get<MoneyAccountSummary[]>(main, '/api/money-accounts');
+    const cashEur = accounts.find((a) => a.name === 'Cash EUR')!.id;
+    // €100.00 of scarves: $55.00 in cash is €50.00 at 1.10; €20.00 from the euro drawer; and $30.00 by bank, which the
+    // supplier takes as €25.00.
+    const bought = await purchase({
+      currencyCode: 'EUR',
+      lines: [{ variantId: scarf(), quantity: 10, unitCost: 1_000 }],
+      payments: [
+        { accountId: ids.cashUsd, amount: 5_500 },
+        { accountId: cashEur, amount: 2_000 },
+        { accountId: ids.bank, amount: 3_000, settles: 2_500, reference: 'TR-9' },
+      ],
+    });
+    expect(bought).toMatchObject({ total: 10_000, totalHome: 11_000, open: 500 });
+    expect(bought.allocations.map((allocation) => allocation.amount)).toEqual([5_000, 2_000, 2_500]);
+    const payments = (await get<{ payments: SupplierPaymentSummary[] }>(main, '/api/supplier-payments')).payments;
+    expect(payments.map((p) => [p.accountName, p.currencyCode, p.amount, p.accountCurrencyCode, p.accountAmount]).reverse()).toEqual([
+      ['Cash USD', 'EUR', 5_000, 'USD', 5_500],
+      ['Cash EUR', 'EUR', 2_000, null, null],
+      ['Bank account', 'EUR', 2_500, 'USD', 3_000],
+    ]);
+    // The money left each account in its own currency; the supplier is owed the rest in euros.
+    const after = await get<MoneyAccountSummary[]>(main, '/api/money-accounts');
+    expect([ids.cashUsd, cashEur, ids.bank].map((id) => after.find((a) => a.id === id)!.balance)).toEqual([-5_500, -2_000, -3_000]);
+    expect(await balance('EUR')).toMatchObject({ owed: 500 });
+    // The rate the bank payment worked out at: €25.00 for $30.00 is 1.20.
+    expect(t.db.prepare('SELECT rate FROM supplier_payments WHERE account_amount = 3000').get()).toEqual({ rate: parseRate('1.2') });
+
+    // A payment entered by mistake is reversed: the dollars go back into the drawer.
+    const cashPayment = payments.find((p) => p.accountName === 'Cash USD')!;
+    await main.post(`/api/supplier-payments/${cashPayment.id}/reverse`, { reason: 'Paid twice' }).expect(200);
+    expect((await get<MoneyAccountSummary[]>(main, '/api/money-accounts')).find((a) => a.id === ids.cashUsd)!.balance).toBe(0);
+    expect(await balance('EUR')).toMatchObject({ owed: 5_500 });
+    // The rest, paid later in dollars from the bank: it pays off euros at the day's rate.
+    await main.post('/api/supplier-payments', { supplierId: ids.supplier, date: '2026-11-27', accountId: ids.bank, amount: 6_050, currencyCode: 'EUR' }).expect(201);
+    expect(await balance('EUR')).toMatchObject({ owed: 0 });
+    expect((await get<PurchaseDetail>(main, `/api/purchases/${bought.id}`)).open).toBe(0);
+    // Without a rate for the day, it can't be converted.
+    const noRate = await main.post('/api/supplier-payments', { supplierId: ids.supplier, date: '2026-11-20', accountId: ids.bank, amount: 100, currencyCode: 'EUR' }).expect(400);
     expect(noRate.body.error.details.fields.rate).toContain('no rate');
+    const noPurchaseRate = await main.post('/api/purchases', { supplierId: ids.supplier, date: '2026-11-20', currencyCode: 'EUR', lines: [{ variantId: scarf(), quantity: 1, unitCost: 100 }] }).expect(400);
+    expect(noPurchaseRate.body.error.details.fields.rate).toContain('no rate');
+    await checkInvariants();
   });
 
   it('lists what is due, and keeps a statement with a running balance (FR-P5)', async () => {
@@ -263,7 +301,7 @@ describe('returns to suppliers (FR-P4)', () => {
 
 describe('reversing a purchase (FR-P6)', () => {
   it('is refused while payments are set against it, or once its goods have left stock', async () => {
-    const bought = await purchase({ paidNow: { accountId: ids.bank, amount: 1_000 } });
+    const bought = await purchase({ payments: [{ accountId: ids.bank, amount: 1_000 }] });
     expect(bought.reverseBlock).toContain('Undo those first');
     await main.post(`/api/purchases/${bought.id}/reverse`, { reason: 'Wrong supplier' }).expect(409);
     await main.delete(`/api/supplier-allocations/${bought.allocations[0]!.id}`).expect(200);

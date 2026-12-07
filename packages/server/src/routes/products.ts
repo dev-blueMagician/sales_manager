@@ -8,6 +8,7 @@ import {
   orderSchema,
   photoUploadSchema,
   productCommissionsSchema,
+  eshopListingSchema,
   productQuerySchema,
   updateProductSchema,
   updateVariantSchema,
@@ -19,6 +20,7 @@ import { actorOf, guard } from '../http/context';
 import type { AppDeps } from '../http/deps';
 import { writeAudit } from '../services/audit';
 import { importProducts } from '../services/importer';
+import { productListings, setListing } from '../services/eshopListings';
 import {
   addPhoto,
   addVariants,
@@ -178,6 +180,24 @@ export function productRoutes(deps: AppDeps): Router {
 
   router.get('/products/:id/commission-preview', guard('products.edit'), (req, res) => {
     res.json(commissionPreview(db, idParam(req.params.id)));
+  });
+
+  // ---- Goods management on e-shops: where a product is listed, and its price there ----
+
+  router.get('/products/:id/listings', guard('eshops.manage'), (req, res) => {
+    res.json(productListings(db, idParam(req.params.id)));
+  });
+
+  router.put('/products/:id/listings/:eshopId', guard('eshops.manage'), (req, res) => {
+    const id = idParam(req.params.id);
+    const eshopId = idParam(req.params.eshopId);
+    const input = parseInput(eshopListingSchema, req.body);
+    db.transaction(() => {
+      const result = setListing(db, clock, actorOf(req), id, eshopId, input);
+      writeAudit(db, clock, actorOf(req), 'product.listing_changed', { entity: 'product', entityId: id, details: { eshopId, before: result.was, after: { listed: result.listed, price: result.price } } });
+    })();
+    changed('products', 'eshops');
+    res.json({ ok: true });
   });
 
   /** Products and opening stock from a spreadsheet (FR-G13); a check run (dryRun) saves nothing. */

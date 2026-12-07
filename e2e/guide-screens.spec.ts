@@ -99,6 +99,9 @@ test('screenshots for the guides', async ({ page, browser }) => {
   await admin.goto('/eshop-accounts');
   await admin.getByRole('row', { name: /ShopOnline/ }).click();
   await shot(admin, 'admin-eshop');
+  await admin.goto('/eshop-goods');
+  await expect(admin.getByRole('heading', { name: /ShopOnline/ })).toBeVisible();
+  await shot(admin, 'admin-eshop-goods');
   await admin.goto('/reports');
   await shot(admin, 'admin-reports');
   await admin.goto('/reports/sales');

@@ -61,7 +61,7 @@ export function buyingRoutes(deps: AppDeps): Router {
       writeAudit(db, clock, actorOf(req), 'purchase.posted', {
         entity: 'purchase',
         entityId: newId,
-        details: { number: purchase.number, supplier: purchase.supplierName, currency: purchase.currencyCode, total: purchase.total, paidNow: input.paidNow?.amount ?? 0 },
+        details: { number: purchase.number, supplier: purchase.supplierName, currency: purchase.currencyCode, total: purchase.total, paidNow: input.payments.map((part) => ({ accountId: part.accountId, amount: part.amount })) },
       });
       return newId;
     })();

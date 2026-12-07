@@ -8,14 +8,14 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { IMPORT_TEMPLATE, parseCsv, readImportRows, type ImportColumn, type ImportResult, type ImportRow } from '@sm/shared';
+import { IMPORT_COLUMNS, importTemplate, parseCsv, readImportRows, translateMessage, type ImportColumn, type ImportResult, type ImportRow, type Language } from '@sm/shared';
 import { api } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { useHome, useMoney } from '../data';
 import { useAction } from '../notify';
 
 export function ImportPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const home = useHome();
   const money = useMoney();
@@ -30,7 +30,7 @@ export function ImportPage() {
 
   function template() {
     // The byte order mark makes Excel read the file as UTF-8.
-    const blob = new Blob([`﻿${IMPORT_TEMPLATE}\r\n`], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([`﻿${importTemplate(IMPORT_COLUMNS.map((column) => t(`import.names.${column}`)))}\r\n`], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = 'products-template.csv';
@@ -42,7 +42,8 @@ export function ImportPage() {
     const read = readImportRows(parseCsv(await file.text()), home.decimals);
     setFileName(file.name);
     setRows(read.rows);
-    setReadErrors(read.errors);
+    // What the shared check says, in the screen's language.
+    setReadErrors(read.errors.map((error) => ({ ...error, message: translateMessage(error.message, i18n.language as Language) })));
     setMissing(read.missing);
     setCheck(null);
   }

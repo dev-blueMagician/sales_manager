@@ -17,7 +17,7 @@ export function HomePage({ status }: { status: StatusResponse }) {
       <Typography.Title level={3} className="page-title">
         {t('home.welcome', { name: user.displayName })}
       </Typography.Title>
-      <Typography.Paragraph type="secondary">{t('home.today', { date: dayjs().format('dddd, D MMMM YYYY') })}</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">{t('home.today', { date: dayjs().format(t('dates.full')) })}</Typography.Paragraph>
       {user.role === 'admin' ? (
         <>
           <GettingStarted />
@@ -109,7 +109,7 @@ function DashboardCards() {
         </Col>
         <Col xs={24} md={8}>
           <Card size="small">
-            <Statistic title={t('dashboard.profit')} value={money(data.month.profit)} valueStyle={data.month.profit < 0 ? { color: '#cf1322' } : undefined} />
+            <Statistic title={t('dashboard.profit')} value={money(data.month.profit)} valueStyle={data.month.profit < 0 ? { color: 'var(--sm-error)' } : undefined} />
             <Button type="link" size="small" style={{ padding: 0 }} onClick={() => navigate('/reports/profit')}>
               {t('dashboard.seeProfit')}
             </Button>
@@ -119,7 +119,7 @@ function DashboardCards() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={16}>
           <Card size="small" title={t('dashboard.lastDays')}>
-            <Chart type="bar" height={220} labels={data.lastDays.map((day) => dayjs(day.date).format('D MMM'))} series={[{ name: t('dashboard.netSales'), values: data.lastDays.map((day) => day.net) }]} format={(value) => money(Math.round(value)).replace(/\.\d+$/, '')} />
+            <Chart type="bar" height={220} labels={data.lastDays.map((day) => dayjs(day.date).format(t('dates.dayMonth')))} series={[{ name: t('dashboard.netSales'), values: data.lastDays.map((day) => day.net) }]} format={(value) => money(Math.round(value)).replace(/\.\d+$/, '')} />
           </Card>
         </Col>
         <Col xs={24} lg={8}>

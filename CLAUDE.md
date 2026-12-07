@@ -64,13 +64,25 @@ a reference only; no code is shared.
     installer for both PCs) and the guides in `docs/guides`
 
   Not built: the *(Should)* HTTPS, the *(Could)* password on USB copies. Left: the vendor's real key pair and the
-  installer built with it (so far only the mock-key installer is built), and the tests on the store's two PCs. 223 unit and API tests and 9 browser tests pass, and the browser tests pass against the
-  packaged exe too. ESLint isn't set up yet; `tsc` runs strict.
+  installer built with it (so far only the mock-key installer is built), and the tests on the store's two PCs. The
+  browser tests pass against the packaged exe too (last run after Phase 9). ESLint isn't set up yet; `tsc` runs strict.
 - 2026-11-29: the offline kit (`tools/offline`, `docs/guides/offline-guide.md`) for working where there is no
   internet, and the installer's box for two PCs joined without a router (the firewall rule on any network, local
   subnet only).
+- 2026-12-06: Phase 9, the client's changes after trying the app (REQUIREMENTS.md section 18, "Client changes"):
+  - e-shops as introducers: the customer pays the store, and the store owes each e-shop its commission per order;
+    goods listed on e-shops with their own price there, and the "Goods on e-shops" page
+  - purchases and supplier payments from several accounts, in any currency
+  - English, Simplified Chinese and Russian, and a choice of appearance, for each user; the server's messages
+    translated too
+  - Navicat 16: STRICT taken off every table, and `docs/guides/navicat-guide.md`
+  - currency symbols shared by several currencies written in full
+
+  238 unit and API tests and 10 browser tests pass (the browser tests against the packaged
+  exe too), and the mock-key installer is rebuilt. Committed.
 - Still to do: the clerk trial of the sale screen (needs the store), and the worked examples checked by hand with the
-  client. Next: the installation tests in the store, then Phase 8 (pilot).
+  client. Whether Navicat 16's own SQLite opens the file is reasoned, not tried (no old SQLite here): try it in
+  Navicat itself. Next: the installation tests in the store, then Phase 8 (pilot).
 - The repository is on GitHub: https://github.com/dev-blueMagician/sales_manager (branch `main`).
 - Commit only when the user asks.
 
@@ -105,6 +117,8 @@ a reference only; no code is shared.
   folder. If a build stops at "Packing" or "Making the installer" again, ask the user; don't work around it.
 - The folder name has a space. Nothing has tripped over it so far.
 - Foreground `sleep` isn't available in the Bash tool; to wait for a server, use `curl --retry-connrefused`.
+- JSON imported by `packages/shared` needs `with { type: 'json' }`: Playwright loads it through Node's own ES module
+  loader, which refuses JSON without it (Vite, Vitest, tsx and esbuild don't mind).
 - Editing from the shell: backticks inside a double-quoted `node -e "..."` are run by bash, and a replacement string
   for JavaScript's `replace` treats `$'`, `` $` `` and `$&` specially. Put edit scripts in a file (or use the Edit
   tool), and pass replacements as functions: `s.replace(a, () => b)`. A heredoc in the Bash tool can lose
@@ -116,14 +130,14 @@ a reference only; no code is shared.
 
 | Folder | What it holds |
 | --- | --- |
-| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`; `expenses.ts` for money; `reports.ts` for report periods and the shape of every report), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
+| `packages/shared` | Money and rate helpers (BigInt, rounding), code alphabet and check characters, GS1 barcodes, roles and permissions, zod schemas (`schemas.ts`; `catalogue.ts` for master data with the commission and margin rules; `stock.ts` for stock and buying with the average-cost arithmetic; `importing.ts` for reading CSV; `selling.ts` for selling, with `priceSale`, `settle` and `consignorPayout`; `consignment.ts` for consignment and e-shops, with `eshopOrder`, `eshopReturn` and `consignmentPriceProblem`; `expenses.ts` for money; `reports.ts` for report periods and the shape of every report; `messages.ts` with `locales/` for the server's messages in Chinese and Russian), API types (`api.ts`, `stockApi.ts`, `sellingApi.ts`, `partnersApi.ts`). Used by browser and server. |
 | `packages/licence` | Machine code, licence keys, reset codes, vendor key files (Node crypto only), and the built-in public key |
-| `packages/server` | Express app: `http/` (context, guards, security), `routes/`, `services/` (`backups.ts` and `zip.ts` for section 13; `training.ts` and `demo.ts` for the training copy), `db/` (migrations), `main.ts` (start-up: a backup before migrating, the backup timers, the training copy) |
-| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5; `money/` and `reports/` for Phase 6; `settings/BackupsPage.tsx` and `settings/TrainingPage.tsx` for Phase 7), `locales/en.json` |
+| `packages/server` | Express app: `http/` (context, guards, security; `messages.ts` translates what is sent), `routes/`, `services/` (`backups.ts` and `zip.ts` for section 13; `training.ts` and `demo.ts` for the training copy; `eshopAccounts.ts` and `eshopListings.ts` for e-shops), `db/` (migrations), `main.ts` (start-up: a backup before migrating, the backup timers, the training copy) |
+| `packages/web` | React app: `App.tsx` (start-up gate), `AppShell.tsx`, `data.ts` (shared queries), `components/` (money and % inputs, photos, commission input, `Approvals.tsx`, `Printing.tsx`, `SaleParts.tsx`, `PayoutRuleInput.tsx`, `Chart.tsx`), `exporting.ts` (CSV, and .xlsx written by hand), `preferences.tsx` (each user's language and appearance: antd's theme and locale, dayjs, i18next and the `--sm-*` CSS variables) with `preferencesStore.ts` and `components/AppearanceForm.tsx`, `pages/` (`selling/` for the sale screen and the rest of Phase 4; `consignment/` and `eshops/` for Phase 5, with `eshops/EshopGoodsPage.tsx`; `money/` and `reports/` for Phase 6; `settings/BackupsPage.tsx` and `settings/TrainingPage.tsx` for Phase 7), `locales/` (`en.json`, `zh.json`, `ru.json`) |
 | `tools/keygen` | SMKeygen, the vendor's command-line key generator; never shipped |
 | `tools/package` | The release build (`src/build.ts`), the Inno Setup script, WinSW's configuration, the setup scripts and the icon; `vendor/` (downloaded WinSW) isn't committed. Output in `build/package` |
 | `tools/offline` | The offline kit: `make-offline-kit.ps1` (packs it), `setup-build-pc.ps1` with `Set up this PC.cmd` (runs on the PC without internet, needs no admin rights), `dev-shell.cmd` (a prompt with Node 18 first) |
-| `docs/guides` | The clerk's, the Admin's and the vendor's guides, and the offline guide, with screenshots in `images/` |
+| `docs/guides` | The clerk's, the Admin's and the vendor's guides, the offline guide and the Navicat guide, with screenshots in `images/` |
 | `SMKeygen` | The **mock** development key pair (passphrase `mock-vendor-passphrase-2026`), committed on purpose |
 | `e2e` | Playwright browser tests |
 
@@ -132,7 +146,9 @@ a reference only; no code is shared.
 - Money, rates and quantities are integers; conversions go through `packages/shared/src/money.ts` (NFR-3).
 - Every rule is enforced on the server; the browser only hides what a role can't do. Input is validated with the
   shared zod schemas. Every change of more than one step is one database transaction.
-- Migrations in `packages/server/src/db/migrations.ts` are append-only once shipped. Tables are STRICT. Starting
+- Migrations in `packages/server/src/db/migrations.ts` are append-only once shipped. New tables are made **without**
+  STRICT, and the schema uses nothing newer than SQLite 3.3x, so Navicat 16's own SQLite can open the file (FR-B6;
+  migration 8 took STRICT off the older tables). A migration may be a function of the database. Starting
   lists are seeded by migrations; `DEFAULT_PAYMENT_METHODS` runs in migration 2 and again at the first run.
 - Nothing that has been used is deleted (FR-B4): deletes go through `removeUnused` (`services/records.ts`), where
   the foreign keys decide what counts as used, so later tables that refer to a record protect it automatically.
@@ -143,9 +159,17 @@ a reference only; no code is shared.
   are corrected by reversing. `stockAndBuying.test.ts`, `selling.test.ts` and `consignment.test.ts` check the
   invariants after each scenario (stock equals the ledger; each sale's payments and cash on delivery, or the e-shop's
   share, equal its total; each payout pays exactly its entries): keep doing that.
-- What we owe consignors only changes through `consignorEntry` (`services/consignment.ts`), and what e-shops owe us
-  only through `eshopEntry` (`services/eshopAccounts.ts`): both are insert-only ledgers in the home currency. A sale,
-  return, void or failed delivery writes to them in its own transaction. A consigned product's payout rule comes from
+- What we owe consignors only changes through `consignorEntry` (`services/consignment.ts`), and the commission we owe
+  e-shops only through `eshopEntry` (`services/eshopAccounts.ts`, table `eshop_commission_entries`): both are
+  insert-only ledgers in the home currency. A sale, return, void or failed delivery writes to them in its own
+  transaction; payments to e-shops are `eshop_payments`. E-shops are introducers (client change of 2026-12-06): an
+  e-shop order is paid like any delivery sale, and priced at the damaged price, else the e-shop's price where the
+  product is listed there (`eshop_listings`), else the store price. `eshop_entries` and `eshop_settlements` hold the
+  orders from before, when the e-shop took the money (`paidToEshop`): nothing writes them, and their returns are
+  refused.
+- A supplier payment's `currency_code`, `amount` and `rate` are always what it pays off, in the purchases' currency;
+  `account_currency` and `account_amount` are what left the account when that is in another currency (else NULL).
+  Payments on a purchase and later ones both go through `paySupplier` (`services/buying.ts`). A consigned product's payout rule comes from
   `consignmentTerms` (its latest receipt, else the consignor's usual rule); an e-shop line's commission rule from
   `eshopCommissionRule` (`services/products.ts`), which the product page uses too.
 - Reports (`services/reports.ts`) only read. Each returns figures and sections in the shared `ReportResult` shape,
@@ -167,7 +191,19 @@ a reference only; no code is shared.
   `initialValues` once); the default currency comes from the status's `homeCurrency`, which is always loaded.
 - Live updates: a change broadcasts `data.changed` with its topics; each topic is the first part of the browser's
   query keys (`web/src/data.ts`).
-- All screen text goes through i18next (`packages/web/src/locales/en.json`). Every antd `Form` has a unique `name`,
+- All screen text goes through i18next: `packages/web/src/locales/en.json`, with `zh.json` (Simplified Chinese) and
+  `ru.json` (Russian, with the plural forms `_one`, `_few`, `_many` and `_other`). A new English text needs its Chinese
+  and Russian (`locales.test.ts` fails otherwise), and a changed one needs them changed too. Dates with month or weekday names use the `dates.*`
+  formats. Use the proper trade terms of GLOSSARY.md in both.
+- The server's messages (errors, field messages, `reverseBlock`, `voidBlock`, approvals' `message`) are written in
+  English; the browser sends `X-SM-Language`, and `translateResponses` (`http/messages.ts`) translates them through
+  `packages/shared/src/locales/zh.json` and `ru.json`, keyed by the English text with {0}, {1}... for the parts
+  filled in. `messages.test.ts` finds every message in the code and fails when one has no translation.
+- Each user's language and appearance are `users.preferences` (JSON, read through `readPreferences`; null until
+  they choose, when the browser's last choice applies). Stylesheet colours are only the `--sm-*` variables that
+  `preferences.tsx` sets from antd's theme; receipts and labels stay black on white, and printing switches to the
+  light theme.
+- Every antd `Form` has a unique `name`,
   so field ids don't collide between forms on one page. In browser tests, a button's name includes its icon
   ("plus Add"), a Select showing a value needs `click({ force: true })`, and antd's controlled checkboxes need
   `click()` then `expect(...).toBeChecked()` rather than `check()`. An antd Drawer is a `dialog` too, so find a

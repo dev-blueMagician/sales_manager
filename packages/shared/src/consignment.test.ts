@@ -45,36 +45,37 @@ describe('consignor payouts (FR-N1, the worked examples)', () => {
 });
 
 describe('e-shop commission (FR-E4, FR-E5, the worked examples)', () => {
+  // The customer pays the store; the store owes the e-shop its commission and its fee per order.
   const terms: EshopTerms = { rule: { kind: 'percent', value: 800 }, commissionOnDelivery: false, orderFee: 0, returnKeepBasisPoints: 0 };
   const dress = { net: 100_000, quantity: 1, rule: { kind: 'percent' as const, value: 800 } };
   const shirt = { net: 50_000, quantity: 1, rule: { kind: 'fixed' as const, value: 5_000 } };
 
-  it('takes 8% of the dress and 50.00 for the shirt: the e-shop owes 1,430.00 of 1,560.00', () => {
+  it('takes 8% of the dress and 50.00 for the shirt: we owe the e-shop 130.00', () => {
     const order = eshopOrder([dress, shirt], 6_000, terms);
-    expect(order).toEqual({ lineCommissions: [8_000, 5_000], deliveryCommission: 0, commission: 13_000, orderFee: 0, due: 143_000 });
+    expect(order).toEqual({ lineCommissions: [8_000, 5_000], deliveryCommission: 0, commission: 13_000, orderFee: 0, owed: 13_000 });
   });
 
   it('takes its % on the delivery fee too when set to (D2), and its fee per order', () => {
     const order = eshopOrder([dress, shirt], 6_000, { ...terms, commissionOnDelivery: true, orderFee: 1_000 });
     expect(order.deliveryCommission).toBe(480);
     expect(order.commission).toBe(13_480);
-    expect(order.due).toBe(156_000 - 13_480 - 1_000);
+    expect(order.owed).toBe(13_480 + 1_000);
     // A fixed default takes nothing on delivery.
     expect(eshopOrder([shirt], 6_000, { ...terms, rule: { kind: 'fixed', value: 5_000 }, commissionOnDelivery: true }).deliveryCommission).toBe(0);
   });
 
-  it('cancels the price less the commission when goods come back, and keeps the part of the commission it may (D3)', () => {
-    // The dress comes back: the e-shop no longer owes 920.00.
-    expect(eshopReturn(100_000, 8_000, 0)).toEqual({ kept: 0, change: -92_000 });
-    // Keeping half its commission, the e-shop earns 40.00 on it, which we then owe it.
-    expect(eshopReturn(100_000, 8_000, 5_000)).toEqual({ kept: 4_000, change: -96_000 });
+  it('owes no commission on goods brought back, but for the part the e-shop keeps (D3)', () => {
+    // The dress comes back: we no longer owe its 80.00.
+    expect(eshopReturn(8_000, 0)).toEqual({ kept: 0, change: -8_000 });
+    // Keeping half its commission, the e-shop still earns 40.00 on it.
+    expect(eshopReturn(8_000, 5_000)).toEqual({ kept: 4_000, change: -4_000 });
   });
 
   it('cancels a failed order but for the fee per order and the commission kept', () => {
-    const order = eshopOrder([dress, shirt], 6_000, { ...terms, orderFee: 1_000 });
-    const failed = eshopFailed({ due: order.due, orderFee: order.orderFee, lineCommission: 13_000 }, 5_000);
+    const order = eshopOrder([dress, shirt], 6_000, { ...terms, commissionOnDelivery: true, orderFee: 1_000 });
+    const failed = eshopFailed({ owed: order.owed, orderFee: order.orderFee, lineCommission: 13_000 }, 5_000);
     expect(failed.kept).toBe(6_500);
-    // What is left for the order: the e-shop's fee and the commission it keeps, which we owe it.
-    expect(order.due + failed.change).toBe(-(1_000 + 6_500));
+    // What is left for the order: the e-shop's fee and the commission it keeps; the commission on the delivery fee goes.
+    expect(order.owed + failed.change).toBe(1_000 + 6_500);
   });
 });

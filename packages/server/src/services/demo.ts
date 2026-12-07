@@ -275,6 +275,16 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
     }
     const own = products.filter((p) => !p.consignor);
 
+    // ---- Goods listed on the e-shop, most a little dearer there ----
+    const listed = new Map<number, number>();
+    for (const [index, item] of own.entries()) {
+      if (index % 3 === 2) continue;
+      const price = index % 4 === 0 ? item.detail.sellingPrice : nice((item.detail.sellingPrice * 11) / 10);
+      await api.put(`/products/${item.detail.id}/listings/${eshop}`, { listed: true, price: price === item.detail.sellingPrice ? null : price });
+      listed.set(item.detail.id, price);
+    }
+    const onEshop = own.filter((p) => listed.has(p.detail.id));
+
     // ---- Customers, with their measurements ----
     const customers: Array<{ id: number; heightCm: number; weightKg: number }> = [];
     for (let n = 0; n < 30; n += 1) {
@@ -290,15 +300,17 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
     const date = () => localDate(clock.now());
     await api.post('/money-movements', { kind: 'owner_in', date: date(), toAccountId: bank, toAmount: nice(unit * 150), note: 'Capital (training)' });
     await api.post('/money-movements', { kind: 'owner_in', date: date(), toAccountId: drawer, toAmount: nice(unit * 2), note: 'Float for change' });
-    const buy = async (supplier: number, lines: Array<{ variantId: number; quantity: number; unitCost: number }>, paid: number) => {
+    /** A purchase, `paid` of it at once from the bank, and `cash` more from the drawer. */
+    const buy = async (supplier: number, lines: Array<{ variantId: number; quantity: number; unitCost: number }>, paid: number, cash = 0) => {
       const total = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0);
+      const fromBank = Math.min(total - cash, paid);
       await api.post('/purchases', {
         supplierId: supplier,
         date: date(),
         invoiceNo: `INV-${rnd.int(1000, 9999)}`,
         currencyCode: options.home.code,
         lines,
-        paidNow: paid > 0 ? { accountId: bank, amount: Math.min(total, paid) } : null,
+        payments: [...(fromBank > 0 ? [{ accountId: bank, amount: fromBank }] : []), ...(cash > 0 ? [{ accountId: drawer, amount: cash, reference: 'Cash' }] : [])],
       });
     };
     for (const supplier of [northwind, silkRoad]) {
@@ -306,7 +318,8 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
         .filter((p) => p.supplier === supplier)
         .flatMap((p) => p.detail.variants.map((v) => ({ variantId: v.id, quantity: rnd.int(4, 8), unitCost: nice(unit * p.cost) })));
       const total = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0);
-      await buy(supplier, lines, Math.round(total / 2));
+      // The first is paid partly in cash from the drawer's float.
+      await buy(supplier, lines, Math.round(total / 2), supplier === northwind ? nice(unit) : 0);
     }
     for (const item of products.filter((p) => p.consignor)) {
       await api.post('/consignment-receipts', {
@@ -318,14 +331,13 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
 
     // ---- Day by day ----
     const onHand = () => new Map((options.db.prepare('SELECT variant_id AS v, quantity AS q FROM stock_levels WHERE location_id = ? AND quantity > 0').all(store) as Array<{ v: number; q: number }>).map((row) => [row.v, row.q]));
-    const totalWeight = products.reduce((sum, p) => sum + p.weight, 0);
-    const pickProduct = () => {
-      let at = rnd.next() * totalWeight;
-      for (const p of products) {
+    const pickProduct = (from = products) => {
+      let at = rnd.next() * from.reduce((sum, p) => sum + p.weight, 0);
+      for (const p of from) {
         at -= p.weight;
         if (at <= 0) return p;
       }
-      return products[0]!;
+      return from[0]!;
     };
     const recent: Array<{ saleId: number; day: number }> = [];
     const deliveriesOut: Array<{ id: number; eshop: boolean }> = [];
@@ -357,26 +369,29 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
         const heightCm = known?.heightCm ?? rnd.int(150, 182);
         const weightKg = known?.weightKg ?? Math.round(45 + (heightCm - 150) * 0.6 + rnd.int(-6, 12));
         const size = letterSize(heightCm, weightKg);
+        const channelRoll = rnd.next();
+        const channel = channelRoll < 0.08 ? 'delivery' : channelRoll < 0.15 ? 'eshop' : 'store';
         const lines: Array<{ variantId: number; quantity: number; price: number }> = [];
         for (let tries = 0; lines.length < rnd.int(1, 3) && tries < 12; tries += 1) {
-          const product = pickProduct();
+          const product = pickProduct(channel === 'eshop' ? onEshop : products);
           const fits = product.detail.variants.filter((v) => (stock.get(v.id) ?? 0) > 0 && !lines.some((l) => l.variantId === v.id));
           const wanted = fits.filter((v) => !v.sizeName || v.sizeName === size || v.sizeName === NUMBER_FOR_LETTER[size]);
           const variant = wanted.length ? rnd.pick(wanted) : fits.length && rnd.chance(0.3) ? rnd.pick(fits) : null;
           if (!variant) continue;
-          lines.push({ variantId: variant.id, quantity: 1, price: variant.price });
+          lines.push({ variantId: variant.id, quantity: 1, price: channel === 'eshop' ? (listed.get(product.detail.id) ?? variant.price) : variant.price });
           stock.set(variant.id, (stock.get(variant.id) ?? 0) - 1);
         }
         if (lines.length === 0) continue;
         const discount = rnd.chance(0.12) ? { kind: 'percent' as const, value: rnd.pick([500, 1_000]) } : null;
-        const channelRoll = rnd.next();
-        const channel = channelRoll < 0.08 ? 'delivery' : channelRoll < 0.13 ? 'eshop' : 'store';
-        const deliveryFee = channel === 'delivery' ? nice(unit * 0.05) : 0;
+        const deliveryFee = channel === 'store' ? 0 : nice(unit * 0.05);
         const totals = priceSale(lines.map((l) => ({ listPrice: l.price, unitPrice: l.price, quantity: 1, discount: null })), discount, deliveryFee);
         let payments: Array<{ methodId: number; currencyCode: string; amount: number }> = [];
         if (channel === 'store') {
           if (cardMethod && rnd.chance(0.55)) payments = [{ methodId: cardMethod, currencyCode: options.home.code, amount: totals.total }];
           else payments = [{ methodId: cashMethod, currencyCode: options.home.code, amount: Math.ceil(totals.total / nice(unit * 0.1)) * nice(unit * 0.1) }];
+        } else if (channel === 'eshop' && cardMethod && rnd.chance(0.4)) {
+          // An e-shop customer paying by card in advance; the others pay the courier.
+          payments = [{ methodId: cardMethod, currencyCode: options.home.code, amount: totals.total }];
         }
         const address = `${rnd.pick(STREETS)} ${rnd.int(1, 80)}`;
         const sale = await api.post('/sales', {
@@ -384,7 +399,7 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
           heightCm,
           weightKg,
           channel,
-          delivery: channel === 'store' ? null : { address, phone: `99${rnd.int(10, 99)} ${rnd.int(1000, 9999)}`, courierId: channel === 'delivery' ? courier : null, fee: deliveryFee, courierCost: channel === 'delivery' ? nice(unit * 0.04) : 0 },
+          delivery: channel === 'store' ? null : { address, phone: `99${rnd.int(10, 99)} ${rnd.int(1000, 9999)}`, courierId: courier, fee: deliveryFee, courierCost: nice(unit * 0.04) },
           eshop: channel === 'eshop' ? { eshopId: eshop, orderNo: `SO-${10_000 + d * 10 + n}` } : null,
           lines: lines.map((l) => ({ variantId: l.variantId, quantity: 1 })),
           saleDiscount: discount,
@@ -450,7 +465,7 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
         if (cash > keep * 2) await api.post('/money-movements', { kind: 'transfer', date: date(), fromAccountId: drawer, fromAmount: cash - keep, toAccountId: bank, note: 'Takings to the bank' });
       }
 
-      // Every month: rent and wages, the consignors paid, the e-shop's payment.
+      // Every month: rent and wages, the consignors paid, the e-shop's commission paid.
       if (day.getDate() === 1) {
         await api.post('/expenses', { date: date(), categoryId: expenseCategory(/rent/i), description: 'Rent', accountId: bank, amount: nice(unit * 8) });
         await api.post('/expenses', { date: date(), categoryId: expenseCategory(/wage/i), description: "Clerk's wages", accountId: bank, amount: nice(unit * 6) });
@@ -464,7 +479,7 @@ export async function makeDemoData(options: DemoOptions): Promise<{ sales: numbe
       if (day.getDate() === 10) {
         const dashboard = await api.get<{ eshopsOwed: Array<{ eshopId: number; owed: number }> }>('/dashboard');
         const owed = dashboard.eshopsOwed.find((e) => e.eshopId === eshop)?.owed ?? 0;
-        if (owed > 0) await api.post('/eshop-settlements', { eshopId: eshop, date: date(), accountId: bank, amount: owed, difference: 0 });
+        if (owed > 0) await api.post('/eshop-payments', { eshopId: eshop, date: date(), accountId: bank, amount: owed, difference: 0 });
       }
 
       // The day close, with the drawer counted (once in a while a little short). Today isn't closed yet.

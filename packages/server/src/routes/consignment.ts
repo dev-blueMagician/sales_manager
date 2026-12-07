@@ -1,4 +1,4 @@
-/** Consignment in (section 9.4) and what e-shops owe us (section 9.3): the Admin's documents, accounts and statements. */
+/** Consignment in (section 9.4) and what the store owes e-shops (section 9.3): the Admin's documents, accounts and statements. */
 import { Router } from 'express';
 import {
   consignmentReceiptSchema,
@@ -6,8 +6,8 @@ import {
   consignorPayoutSchema,
   consignorReturnSchema,
   documentQuerySchema,
-  eshopSettlementQuerySchema,
-  eshopSettlementSchema,
+  eshopPaymentQuerySchema,
+  eshopPaymentSchema,
   partnerStatementQuerySchema,
   reverseSchema,
   type DataTopic,
@@ -36,15 +36,7 @@ import {
   reverseConsignorReturn,
   setConsignmentTerms,
 } from '../services/consignment';
-import {
-  createEshopSettlement,
-  eshopAccount,
-  eshopBalances,
-  eshopStatement,
-  getEshopSettlement,
-  listEshopSettlements,
-  reverseEshopSettlement,
-} from '../services/eshopAccounts';
+import { createEshopPayment, eshopAccount, eshopBalances, eshopStatement, getEshopPayment, listEshopPayments, reverseEshopPayment } from '../services/eshopAccounts';
 import { getSalesSettings } from '../services/settings';
 
 export function consignmentRoutes(deps: AppDeps): Router {
@@ -53,7 +45,7 @@ export function consignmentRoutes(deps: AppDeps): Router {
   const changed = (...topics: DataTopic[]) => events.broadcast({ type: 'data.changed', topics });
   const today = () => localDate(clock.now());
   const manage = guard('consignment.manage');
-  const settle = guard('eshops.settlements');
+  const payEshops = guard('eshops.payments');
 
   // ---- Receipts (FR-N1) ----
 
@@ -194,34 +186,34 @@ export function consignmentRoutes(deps: AppDeps): Router {
     res.json({ ok: true });
   });
 
-  // ---- What e-shops owe, and their settlements (FR-E6, FR-E7) ----
+  // ---- What the store owes e-shops, and its payments to them (FR-E6, FR-E7) ----
 
-  router.get('/eshop-balances', settle, (_req, res) => {
+  router.get('/eshop-balances', payEshops, (_req, res) => {
     res.json(eshopBalances(db));
   });
 
-  router.get('/eshops/:id/account', settle, (req, res) => {
+  router.get('/eshops/:id/account', payEshops, (req, res) => {
     res.json(eshopAccount(db, idParam(req.params.id)));
   });
 
-  router.get('/eshops/:id/statement', settle, (req, res) => {
+  router.get('/eshops/:id/statement', payEshops, (req, res) => {
     const { from, to } = parseInput(partnerStatementQuerySchema, req.query);
     res.json(eshopStatement(db, idParam(req.params.id), from ?? null, to ?? null));
   });
 
-  router.get('/eshop-settlements', settle, (req, res) => {
-    res.json(listEshopSettlements(db, parseInput(eshopSettlementQuerySchema, req.query)));
+  router.get('/eshop-payments', payEshops, (req, res) => {
+    res.json(listEshopPayments(db, parseInput(eshopPaymentQuerySchema, req.query)));
   });
 
-  router.post('/eshop-settlements', settle, (req, res) => {
-    const input = parseInput(eshopSettlementSchema, req.body);
+  router.post('/eshop-payments', payEshops, (req, res) => {
+    const input = parseInput(eshopPaymentSchema, req.body);
     const id = db.transaction(() => {
-      const newId = createEshopSettlement(db, clock, actorOf(req), input);
-      const settlement = getEshopSettlement(db, newId);
-      writeAudit(db, clock, actorOf(req), 'eshop.settled', {
-        entity: 'eshop_settlement',
+      const newId = createEshopPayment(db, clock, actorOf(req), input);
+      const payment = getEshopPayment(db, newId);
+      writeAudit(db, clock, actorOf(req), 'eshop.paid', {
+        entity: 'eshop_payment',
         entityId: newId,
-        details: { number: settlement.number, eshop: settlement.eshopName, currency: settlement.currencyCode, amount: settlement.amount, difference: settlement.difference },
+        details: { number: payment.number, eshop: payment.eshopName, currency: payment.currencyCode, amount: payment.amount, difference: payment.difference },
       });
       return newId;
     })();
@@ -229,12 +221,12 @@ export function consignmentRoutes(deps: AppDeps): Router {
     res.status(201).json({ id });
   });
 
-  router.post('/eshop-settlements/:id/reverse', settle, (req, res) => {
+  router.post('/eshop-payments/:id/reverse', payEshops, (req, res) => {
     const id = idParam(req.params.id);
     const { reason } = parseInput(reverseSchema, req.body);
     db.transaction(() => {
-      const number = reverseEshopSettlement(db, clock, actorOf(req), id, reason);
-      writeAudit(db, clock, actorOf(req), 'eshop_settlement.reversed', { entity: 'eshop_settlement', entityId: id, details: { number, reason } });
+      const number = reverseEshopPayment(db, clock, actorOf(req), id, reason);
+      writeAudit(db, clock, actorOf(req), 'eshop_payment.reversed', { entity: 'eshop_payment', entityId: id, details: { number, reason } });
     })();
     changed('eshop-accounts', 'money-accounts');
     res.json({ ok: true });

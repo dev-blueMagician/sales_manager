@@ -37,7 +37,7 @@ describe('buying input (FR-P2, FR-P4)', () => {
   it('needs lines, and a discount no bigger than the goods', () => {
     const base = { supplierId: 1, date: '2026-11-28', currencyCode: 'usd' };
     expect(purchaseSchema.safeParse({ ...base, lines: [] }).success).toBe(false);
-    expect(purchaseSchema.parse({ ...base, lines: [line] })).toMatchObject({ currencyCode: 'USD', discount: 0, paidNow: null, rate: null });
+    expect(purchaseSchema.parse({ ...base, lines: [line] })).toMatchObject({ currencyCode: 'USD', discount: 0, payments: [], rate: null });
     expect(purchaseSchema.safeParse({ ...base, lines: [line], discount: 2_001 }).success).toBe(false);
     expect(purchaseSchema.safeParse({ ...base, lines: [{ ...line, quantity: 0 }] }).success).toBe(false);
   });

@@ -39,8 +39,10 @@ export function migrate(db: Db): void {
     throw new DatabaseVersionError('This database was made by a newer version of Sales Manager. Install that version.');
   }
   for (let index = current; index < migrations.length; index += 1) {
+    const migration = migrations[index];
     db.transaction(() => {
-      db.exec(migrations[index] ?? '');
+      if (typeof migration === 'function') migration(db);
+      else db.exec(migration ?? '');
       db.pragma(`user_version = ${index + 1}`);
     })();
   }

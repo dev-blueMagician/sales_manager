@@ -229,8 +229,9 @@ export function Receipt({ sale, store }: { sale: SaleDetail; store: ReceiptStore
           )}
           {sale.eshopName && (
             <tr>
-              <td>{t('receipt.paidTo', { name: sale.eshopName, order: sale.eshopOrderNo ?? '' })}</td>
-              <td className="receipt-amount">{money(sale.total)}</td>
+              {/* Before e-shops became introducers the customer paid the e-shop; now they pay us, as above. */}
+              <td colSpan={sale.paidToEshop ? 1 : 2}>{t(sale.paidToEshop ? 'receipt.paidTo' : 'receipt.orderedOn', { name: sale.eshopName, order: sale.eshopOrderNo ?? '' })}</td>
+              {sale.paidToEshop && <td className="receipt-amount">{money(sale.total)}</td>}
             </tr>
           )}
         </tbody>

@@ -191,8 +191,8 @@ export function SaleDrawer({ id, onClose }: { id: number; onClose: () => void })
             {data.deliveryFee > 0 && <Statistic title={t('sale.deliveryFee')} value={money(data.deliveryFee)} />}
             <Statistic title={t('sales.total')} value={money(data.total)} />
             {data.cod > 0 && <Statistic title={t('sale.cod')} value={money(data.cod)} />}
-            {data.eshopCommission !== undefined && <Statistic title={t('eshopAccounts.commission')} value={money(data.eshopCommission + (data.eshopOrderFee ?? 0))} />}
-            {data.eshopDue !== undefined && <Statistic title={t('eshopAccounts.owesForIt', { name: data.eshopName })} value={money(data.eshopDue)} />}
+            {data.eshopCommission !== undefined && <Statistic title={t('eshopAccounts.weOweForIt', { name: data.eshopName })} value={money(data.eshopCommission + (data.eshopOrderFee ?? 0))} />}
+            {data.eshopDue !== undefined && <Statistic title={t('eshopAccounts.owedForItBefore', { name: data.eshopName })} value={money(data.eshopDue)} />}
           </Space>
           {data.payments.length > 0 && (
             <Table

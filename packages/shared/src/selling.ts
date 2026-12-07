@@ -185,8 +185,8 @@ export const saleInputSchema = z
     channel: z.enum(['store', 'delivery', 'eshop']).default('store'),
     /** Delivery sales and e-shop orders are delivered (FR-S10, FR-E3). */
     delivery: deliveryInputSchema.nullable().default(null),
-    /** An e-shop order: the e-shop, and its order number (FR-E3). */
-    eshop: z.object({ eshopId: idSchema, orderNo: required(40) }).nullable().default(null),
+    /** An e-shop order: the e-shop that brought it, and its order number if it has one (FR-E3). */
+    eshop: z.object({ eshopId: idSchema, orderNo: text(40) }).nullable().default(null),
     lines: z.array(saleLineInputSchema).min(1, 'Add at least one item').max(200),
     saleDiscount: discountSchema,
     payments: z.array(paymentInputSchema).max(10).default([]),
@@ -199,9 +199,7 @@ export const saleInputSchema = z
     oversellReason: text(200),
   })
   .refine((sale) => (sale.channel !== 'store') === (sale.delivery !== null), { message: 'Fill in the delivery', path: ['delivery'] })
-  .refine((sale) => (sale.channel === 'eshop') === (sale.eshop !== null), { message: 'Pick the e-shop', path: ['eshop'] })
-  // An e-shop order is paid to the e-shop (FR-S5).
-  .refine((sale) => sale.channel !== 'eshop' || sale.payments.length === 0, { message: 'An e-shop order is paid to the e-shop', path: ['payments'] });
+  .refine((sale) => (sale.channel === 'eshop') === (sale.eshop !== null), { message: 'Pick the e-shop', path: ['eshop'] });
 export type SaleInput = z.infer<typeof saleInputSchema>;
 
 export const voidSaleSchema = z.object({

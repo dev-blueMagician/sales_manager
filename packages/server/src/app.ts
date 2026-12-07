@@ -7,6 +7,7 @@ import type { ApiErrorBody } from '@sm/shared';
 import { ApiError } from './errors';
 import { activityTracker, deviceContext, licenceGate, sessionContext } from './http/context';
 import type { AppDeps } from './http/deps';
+import { translateResponses } from './http/messages';
 import { csrfCheck, privateNetworkOnly, securityHeaders } from './http/security';
 import { accountRoutes } from './routes/accounts';
 import { backupRoutes } from './routes/backups';
@@ -34,6 +35,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.use(privateNetworkOnly);
   app.use(securityHeaders);
+  app.use(translateResponses);
 
   const api = express.Router();
   // While a restore replaces the data (a second or two), nothing else may read or write it.

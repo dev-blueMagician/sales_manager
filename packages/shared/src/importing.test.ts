@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IMPORT_TEMPLATE, matchColumns, parseCsv, readAmount, readImportRows } from './importing';
+import { IMPORT_TEMPLATE, importTemplate, matchColumns, parseCsv, readAmount, readImportRows } from './importing';
 
 describe('reading CSV (FR-G13)', () => {
   it('reads commas, semicolons, quotes and line ends', () => {
@@ -33,6 +33,25 @@ describe('reading CSV (FR-G13)', () => {
       'quantity',
       'costPrice',
       null,
+    ]);
+  });
+
+  it('reads the column names in Chinese and Russian too, as the template is written in the screen language', () => {
+    expect(matchColumns(['货号', '名称', '尺码组', '售价', '成本价', '划线价', '数量', '备注'])).toEqual(['code', 'title', 'sizeScale', 'sellingPrice', 'costPrice', 'compareAtPrice', 'quantity', null]);
+    expect(matchColumns(['Код', 'Название', 'Размерная сетка', 'Штрих-код', 'Цена продажи', 'Закупочная цена', 'Кол-во', 'Поставщик'])).toEqual([
+      'code',
+      'title',
+      'sizeScale',
+      'barcode',
+      'sellingPrice',
+      'costPrice',
+      'quantity',
+      'supplier',
+    ]);
+    const header = importTemplate(['Код', 'Название', 'Категория', 'Бренд', 'Размерная сетка', 'Размер', 'Цвет', 'Штрихкод', 'Закупочная цена', 'Цена продажи', 'Старая цена', 'Количество', 'Поставщик']);
+    expect(readImportRows(parseCsv(header), 2).rows.map((row) => [row.code, row.size, row.sellingPrice, row.quantity])).toEqual([
+      ['DR-100', 'S', 8_900, 3],
+      ['DR-100', 'M', 8_900, 5],
     ]);
   });
 

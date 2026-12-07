@@ -6,7 +6,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Allocation, SupplierAccount, SupplierPaymentSummary } from '@sm/shared';
+import { convertCurrency, type Allocation, type SupplierAccount, type SupplierPaymentSummary } from '@sm/shared';
 import { api } from '../../api';
 import { decimalRule, MoneyInput } from '../../components/DecimalInput';
 import { PageHeader } from '../../components/PageHeader';
@@ -101,7 +101,20 @@ export function SupplierPaymentsPage() {
           { title: t('purchases.supplier'), dataIndex: 'supplierName' },
           { title: t('payments.from'), dataIndex: 'accountName' },
           { title: t('payments.reference'), render: (_value, p) => p.reference ?? '—' },
-          { title: t('payments.amount'), align: 'right', render: (_value, p) => formatIn(p.amount, p.currencyCode) },
+          {
+            title: t('payments.amount'),
+            align: 'right',
+            render: (_value, p) => (
+              <Space direction="vertical" size={0} style={{ alignItems: 'flex-end' }}>
+                {formatIn(p.amount, p.currencyCode)}
+                {p.accountAmount !== null && p.accountCurrencyCode && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {t('payments.paidOut')}: {formatIn(p.accountAmount, p.accountCurrencyCode)}
+                  </Typography.Text>
+                )}
+              </Space>
+            ),
+          },
           { title: t('payments.unallocated'), align: 'right', render: (_value, p) => (p.unallocated ? formatIn(p.unallocated, p.currencyCode) : '—') },
           { title: '', render: (_value, p) => (p.reversed ? <Tag>{t('purchases.reversed')}</Tag> : null) },
         ]}
@@ -135,7 +148,8 @@ function PaymentDrawer({ id, onClose }: { id: number; onClose: () => void }) {
               { key: 'date', label: t('purchases.date'), children: data.date },
               { key: 'supplier', label: t('purchases.supplier'), children: <Link to={`/suppliers/${data.supplierId}`}>{data.supplierName}</Link> },
               { key: 'from', label: t('payments.from'), children: data.accountName },
-              { key: 'amount', label: t('payments.amount'), children: formatIn(data.amount, data.currencyCode) },
+              ...(data.accountAmount !== null && data.accountCurrencyCode ? [{ key: 'paidOut', label: t('payments.paidOut'), children: formatIn(data.accountAmount, data.accountCurrencyCode) }] : []),
+              { key: 'amount', label: data.accountAmount !== null ? t('payments.paysOff') : t('payments.amount'), children: formatIn(data.amount, data.currencyCode) },
               { key: 'left', label: t('payments.unallocated'), children: formatIn(data.unallocated, data.currencyCode) },
               ...(data.reference ? [{ key: 'reference', label: t('payments.reference'), children: data.reference }] : []),
               ...(data.note ? [{ key: 'note', label: t('purchases.note'), children: data.note }] : []),
@@ -192,6 +206,9 @@ interface PayValues {
   date: Dayjs;
   accountId: number;
   amount: number | null;
+  /** The currency of the purchases it pays, and what it pays off in it when that isn't the account's. */
+  currencyCode?: string;
+  settles: number | null;
   reference?: string;
   note?: string;
 }
@@ -210,6 +227,17 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
   const accountId = Form.useWatch('accountId', form);
   const account = accounts.data?.find((item) => item.id === accountId);
   const currency = currencies.data?.find((item) => item.code === account?.currencyCode);
+  const amount = Form.useWatch('amount', form) as number | null | undefined;
+  const settles = Form.useWatch('settles', form) as number | null | undefined;
+  const debtCode = (Form.useWatch('currencyCode', form) as string | undefined) ?? account?.currencyCode;
+  const debtCurrency = currencies.data?.find((item) => item.code === debtCode);
+  const foreign = Boolean(account && debtCurrency && debtCurrency.code !== account.currencyCode);
+  // What the payment pays off in the purchases' currency: the amount itself, what was agreed, or the amount at the rates.
+  const atRates =
+    foreign && currency?.rate && debtCurrency?.rate && amount && !Number.isNaN(amount)
+      ? convertCurrency(amount, { decimals: currency.decimals, rate: currency.rate }, { decimals: debtCurrency.decimals, rate: debtCurrency.rate })
+      : null;
+  const paysOff = !foreign ? (amount ?? 0) : settles && !Number.isNaN(settles) ? settles : (atRates ?? 0);
   const supplierAccount = useQuery({
     queryKey: ['payables', 'account', chosenSupplier],
     queryFn: () => api.get<SupplierAccount>(`/suppliers/${chosenSupplier}/account`),
@@ -217,8 +245,11 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
   });
   const [mode, setMode] = useState<'auto' | 'choose'>(purchaseId ? 'choose' : 'auto');
   const [chosen, setChosen] = useState<Map<number, number | null>>(new Map());
-  const open = useMemo(() => (supplierAccount.data?.openPurchases ?? []).filter((p) => p.currencyCode === account?.currencyCode), [supplierAccount.data, account]);
+  const open = useMemo(() => (supplierAccount.data?.openPurchases ?? []).filter((p) => p.currencyCode === debtCode), [supplierAccount.data, debtCode]);
   const balances = supplierAccount.data?.balances ?? [];
+  const owedIn = balances.filter((b) => b.owed > 0).map((b) => b.currencyCode);
+  /** The account's currency if the supplier is owed in it; otherwise the first one they are owed in. */
+  const debtFor = (code: string | undefined) => (code && (owedIn.includes(code) || owedIn.length === 0) ? code : owedIn[0]);
 
   // Suggest the account and amount from what the supplier is owed.
   useEffect(() => {
@@ -226,7 +257,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
     const target = purchaseId ? supplierAccount.data.openPurchases.find((p) => p.id === purchaseId) : supplierAccount.data.openPurchases[0];
     const code = target?.currencyCode ?? suppliers.data?.find((s) => s.id === chosenSupplier)?.currencyCode;
     const suggested = accounts.data?.find((a) => a.active && a.currencyCode === code && a.kind === 'bank') ?? accounts.data?.find((a) => a.active && a.currencyCode === code);
-    if (suggested) form.setFieldValue('accountId', suggested.id);
+    if (suggested) form.setFieldsValue({ accountId: suggested.id, currencyCode: suggested.currencyCode });
     if (target) {
       form.setFieldValue('amount', target.open);
       if (purchaseId) setChosen(new Map([[purchaseId, target.open]]));
@@ -245,6 +276,8 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
           date: values.date.format('YYYY-MM-DD'),
           accountId: values.accountId,
           amount: values.amount,
+          currencyCode: foreign ? debtCode : null,
+          settles: foreign ? (values.settles ?? null) : null,
           reference: values.reference || null,
           note: values.note || null,
           allocations,
@@ -256,7 +289,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
   const chosenTotal = [...chosen.values()].reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
   return (
     <Modal open width={720} title={t('payments.payTitle')} onCancel={onClose} onOk={() => form.submit()} okText={t('payments.pay')} confirmLoading={busy}>
-      <Form<PayValues> name="pay" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={{ supplierId, date: dayjs(), amount: null }}>
+      <Form<PayValues> name="pay" form={form} layout="vertical" requiredMark={false} onFinish={save} initialValues={{ supplierId, date: dayjs(), amount: null, settles: null }}>
         <Space align="start" wrap>
           <Form.Item name="supplierId" label={t('purchases.supplier')} rules={[{ required: true, message: t('common.required') }]}>
             <Select
@@ -265,7 +298,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
               style={{ width: 260 }}
               disabled={supplierId !== undefined}
               onChange={() => {
-                form.setFieldsValue({ accountId: undefined, amount: null });
+                form.setFieldsValue({ accountId: undefined, currencyCode: undefined, amount: null, settles: null });
                 setChosen(new Map());
               }}
               options={(suppliers.data ?? []).map((s) => ({ value: s.id, label: s.name }))}
@@ -284,13 +317,38 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
           <Form.Item name="accountId" label={t('payments.from')} rules={[{ required: true, message: t('common.required') }]}>
             <Select
               style={{ width: 260 }}
-              onChange={() => setChosen(new Map())}
+              onChange={(id: number) => {
+                setChosen(new Map());
+                form.setFieldsValue({ currencyCode: debtFor(accounts.data?.find((a) => a.id === id)?.currencyCode), settles: null });
+              }}
               options={(accounts.data ?? []).filter((a) => a.active).map((a) => ({ value: a.id, label: `${a.name} (${a.currencyCode})` }))}
             />
           </Form.Item>
+          {account && (
+            <Form.Item name="currencyCode" label={t('payments.paysIn')}>
+              <Select
+                style={{ width: 120 }}
+                onChange={() => {
+                  setChosen(new Map());
+                  form.setFieldValue('settles', null);
+                }}
+                options={[...new Set([account.currencyCode, ...owedIn])].map((code) => ({ value: code, label: code }))}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="amount" label={t('payments.amount')} rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { min: 1 })]}>
             <MoneyInput currency={currency} style={{ width: 180 }} />
           </Form.Item>
+          {foreign && (
+            <Form.Item
+              name="settles"
+              label={t('payments.paysOff')}
+              extra={atRates !== null ? t('payments.paysOffHelp', { amount: formatIn(atRates, debtCode!) }) : t('payments.paysOffNoRate', { code: account?.currencyCode })}
+              rules={[decimalRule({ required: t('common.required'), invalid: t('common.amountInvalid') }, { optional: atRates !== null, min: 1 })]}
+            >
+              <MoneyInput currency={debtCurrency} style={{ width: 180 }} placeholder={atRates !== null ? formatIn(atRates, debtCode!) : undefined} />
+            </Form.Item>
+          )}
           <Form.Item name="reference" label={t('payments.reference')}>
             <Input maxLength={60} style={{ width: 180 }} />
           </Form.Item>
@@ -304,7 +362,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
             setMode(value as typeof mode);
             if (value !== 'choose' || chosen.size > 0) return;
             // Start from what "oldest due first" would do, so only the changes need typing.
-            let left = (form.getFieldValue('amount') as number | null) ?? 0;
+            let left = paysOff;
             const plan = new Map<number, number | null>();
             for (const purchase of open) {
               const amount = Math.max(0, Math.min(left, purchase.open));
@@ -335,7 +393,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
               {
                 title: t('payments.amount'),
                 render: (_value, p) => (
-                  <MoneyInput currency={currency} value={chosen.get(p.id) ?? null} onChange={(value) => setChosen((map) => new Map(map).set(p.id, value))} style={{ width: 150 }} aria-label={t('payments.amountFor', { number: p.number })} />
+                  <MoneyInput currency={debtCurrency} value={chosen.get(p.id) ?? null} onChange={(value) => setChosen((map) => new Map(map).set(p.id, value))} style={{ width: 150 }} aria-label={t('payments.amountFor', { number: p.number })} />
                 ),
               },
             ]}
@@ -344,7 +402,7 @@ export function PayDialog({ supplierId, purchaseId, onClose }: { supplierId?: nu
                 <Table.Summary.Cell index={0} colSpan={3}>
                   {t('payments.chosenTotal')}
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={1}>{currency ? formatIn(chosenTotal, currency.code) : ''}</Table.Summary.Cell>
+                <Table.Summary.Cell index={1}>{debtCode ? formatIn(chosenTotal, debtCode) : ''}</Table.Summary.Cell>
               </Table.Summary.Row>
             )}
           />

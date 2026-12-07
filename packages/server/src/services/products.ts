@@ -554,8 +554,8 @@ export function reorderPhotos(db: Db, productId: number, ids: readonly number[])
 export function priceHistory(db: Db, productId: number): PriceChange[] {
   const rows = db
     .prepare(
-      `SELECT pc.created_at, u.username, pc.variant_sku, pc.cost_price, pc.selling_price, pc.compare_at_price
-       FROM price_changes pc LEFT JOIN users u ON u.id = pc.created_by
+      `SELECT pc.created_at, u.username, pc.variant_sku, pc.cost_price, pc.selling_price, pc.compare_at_price, e.name AS eshop_name
+       FROM price_changes pc LEFT JOIN users u ON u.id = pc.created_by LEFT JOIN eshops e ON e.id = pc.eshop_id
        WHERE pc.product_id = ? ORDER BY pc.id DESC`,
     )
     .all(productId) as Array<{
@@ -565,6 +565,7 @@ export function priceHistory(db: Db, productId: number): PriceChange[] {
     cost_price: number | null;
     selling_price: number | null;
     compare_at_price: number | null;
+    eshop_name: string | null;
   }>;
   return rows.map((row) => ({
     at: row.created_at,
@@ -573,6 +574,7 @@ export function priceHistory(db: Db, productId: number): PriceChange[] {
     costPrice: row.cost_price,
     sellingPrice: row.selling_price,
     compareAtPrice: row.compare_at_price,
+    eshopName: row.eshop_name,
   }));
 }
 

@@ -1,6 +1,7 @@
 /**
  * Phase 5 in a real browser: a consignor's goods are received, sold with a discount and paid out; a damaged one is
- * given back. The clerk enters an e-shop order, and the Admin records the e-shop's payment, less bank charges.
+ * given back. The Admin lists a top on an e-shop at a price of its own; the clerk enters an order from the e-shop, paid
+ * to the store by card; the Admin pays the e-shop its commission and sees the goods on the e-shop.
  */
 import { expect, test, type Page } from '@playwright/test';
 import type { ProductDetail, SaleDetail, StatusResponse } from '@sm/shared';
@@ -96,7 +97,17 @@ test('consignment and e-shop orders', async ({ page, browser }) => {
   const given = (await (await page.request.get(`/api/damage-reports/${report.id}`)).json()) as { status: string };
   expect(given.status).toBe('returned');
 
-  // ---- 5. The clerk enters an e-shop order: no payment is taken ----
+  // ---- 5. The Admin lists the top on ShopP5 at 110.00 ----
+  await page.goto(`/products/${top.id}`);
+  const eshopsCard = page.locator('.ant-card').filter({ has: page.locator('.ant-card-head-title', { hasText: /^E-shops$/ }) });
+  await eshopsCard.getByLabel('Listed ShopP5').click();
+  await expect(eshopsCard.getByLabel('Listed ShopP5')).toBeChecked();
+  await eshopsCard.getByLabel('Price there ShopP5').fill('110');
+  await eshopsCard.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(eshopsCard.getByText(/^Since \d{4}-\d{2}-\d{2}$/)).toBeVisible();
+
+  // ---- 6. The clerk enters an order from ShopP5, at its price, paid to us by card ----
   const clerkContext = await browser.newContext();
   const clerk = await clerkContext.newPage();
   const clerkErrors = watchErrors(clerk);
@@ -112,36 +123,51 @@ test('consignment and e-shop orders', async ({ page, browser }) => {
   await clerk.getByLabel('Order number').fill('P5-1001');
   await clerk.getByLabel('Delivery address').fill('Peace Avenue 5');
   await clerk.getByLabel('Phone for the courier').fill('9911 5555');
-  await expect(clerk.getByText("ShopP5 took the customer's money: nothing is paid here.")).toBeVisible();
-  await expect(clerk.getByRole('button', { name: 'Rest in cash' })).toHaveCount(0);
+  await expect(clerk.locator('.sale-total-value')).toHaveText(money('110.00'));
+  await clerk.getByRole('button', { name: 'Visa', exact: true }).click();
   await clerk.getByRole('button', { name: 'Complete sale (F9)' }).click();
-  await expect(clerk.locator('.receipt-preview').getByText('Paid to ShopP5 P5-1001')).toBeVisible();
+  await expect(clerk.locator('.receipt-preview').getByText('Ordered on ShopP5 P5-1001')).toBeVisible();
   const saleNumber = (await clerk.getByText(/Sale S-\d{4}-\d{6} saved/).textContent())!.match(/S-\d{4}-\d{6}/)![0];
   await clerk.getByRole('button', { name: 'Next sale' }).click();
   await clerkContext.close();
 
-  // ---- 6. ShopP5 pays 91.00 for its 92.00: 1.00 went in bank charges ----
+  // ---- 7. We pay ShopP5 its 8.80 commission: 8.00, and 0.80 it lets us off ----
   await page.goto('/eshop-accounts');
   await page.getByRole('row', { name: /ShopP5/ }).click();
-  const openOrders = page.locator('.ant-card').filter({ hasText: 'Orders not yet paid' });
+  const openOrders = page.locator('.ant-card').filter({ hasText: 'Orders whose commission is not yet paid' });
   await expect(openOrders.getByRole('row', { name: new RegExp(`${saleNumber} · P5-1001`) })).toBeVisible();
   const sold = (await (await page.request.get(`/api/sales/find?q=${saleNumber}`)).json()) as SaleDetail[];
   const order = (await (await page.request.get(`/api/sales/${sold[0]!.id}`)).json()) as SaleDetail;
-  expect(order).toMatchObject({ eshopCommission: 800, eshopDue: 9_200 });
+  expect(order).toMatchObject({ total: 11_000, paid: 11_000, cod: 0, eshopCommission: 880 });
   await page.getByRole('button', { name: 'Record a payment' }).click();
-  const settle = page.getByRole('dialog', { name: 'Payment from ShopP5' });
-  await settle.getByLabel('Amount received').fill('91');
-  await settle.getByLabel('Written off').fill('1');
-  await settle.getByLabel('Why').fill('Bank charges');
-  await expect(settle.getByText('This settles everything it owes.')).toBeVisible();
-  await settle.getByRole('button', { name: 'Record a payment' }).click();
+  const pay = page.getByRole('dialog', { name: 'Payment to ShopP5' });
+  await expect(pay.getByText(`We owe it ${money('8.80')} now.`)).toBeVisible();
+  await pay.getByLabel('Amount paid').fill('8');
+  await pay.getByLabel('Written off').fill('0.80');
+  await pay.getByLabel('Why').fill('Discount');
+  await expect(pay.getByText('This pays everything we owe it.')).toBeVisible();
+  await pay.getByRole('button', { name: 'Record a payment' }).click();
   await expect(page.getByText('Payment recorded.')).toBeVisible();
   await expect(page.getByText('Every order is paid.')).toBeVisible();
-  await expect(page.locator('.printable').getByRole('row', { name: /Written off .*Bank charges/ })).toBeVisible();
+  await expect(page.locator('.printable').getByRole('row', { name: /Written off .*Discount/ })).toBeVisible();
   // The statement downloads as an Excel workbook.
   const download = page.waitForEvent('download');
   await page.locator('.printable').getByRole('button', { name: 'Excel' }).click();
   expect((await download).suggestedFilename()).toMatch(/^ShopP5 .*\.xlsx$/);
+
+  // ---- 8. The goods on ShopP5: the top, sold there once, still in the store; then taken off ----
+  await page.goto('/eshop-goods');
+  await expect(page.getByRole('heading', { name: /^Goods on / })).toBeVisible();
+  await page.getByRole('combobox', { name: 'E-shop' }).click({ force: true });
+  await pick(page, 'ShopP5');
+  await expect(page.getByRole('heading', { name: 'Goods on ShopP5' })).toBeVisible();
+  const topRow = page.getByRole('row', { name: /Linen top P5/ });
+  await expect(topRow.getByRole('cell', { name: '4', exact: true })).toBeVisible();
+  await expect(topRow.getByRole('cell', { name: money('110.00'), exact: true }).first()).toBeVisible();
+  await topRow.getByRole('button', { name: 'Take off' }).click();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByText('Taken off the e-shop.')).toBeVisible();
+  await expect(page.getByText('No goods are listed on this e-shop yet.')).toBeVisible();
 
   expect(errors).toEqual([]);
   expect(clerkErrors).toEqual([]);

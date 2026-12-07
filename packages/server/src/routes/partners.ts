@@ -6,6 +6,7 @@ import { idParam, notFound, parseInput } from '../errors';
 import { actorOf, guard } from '../http/context';
 import type { AppDeps } from '../http/deps';
 import { writeAudit } from '../services/audit';
+import { eshopListings } from '../services/eshopListings';
 import {
   createCourier,
   createEshop,
@@ -25,6 +26,9 @@ const supplierQuery = z.object({
   search: z.string().trim().max(60).optional(),
   role: z.enum(['sells', 'consigns']).optional(),
 });
+
+/** A month for the e-shop goods page, YYYY-MM. */
+const listingMonthSchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() });
 
 export function partnerRoutes(deps: AppDeps): Router {
   const { db, clock, events } = deps;
@@ -128,6 +132,18 @@ export function partnerRoutes(deps: AppDeps): Router {
     })();
     changed('eshops', 'products');
     res.json({ ok: true });
+  });
+
+  /** The goods listed on an e-shop, with their stock and sales (goods management on e-shops). */
+  router.get('/eshops/:id/listings', guard('eshops.manage'), (req, res) => {
+    const { month } = parseInput(listingMonthSchema, req.query);
+    res.json(eshopListings(db, clock, idParam(req.params.id), month));
+  });
+
+  /** The e-shop's prices, by product, for the sale screen: products listed there with a price of their own. */
+  router.get('/eshops/:id/prices', guard('eshops.orders'), (req, res) => {
+    const rows = db.prepare('SELECT product_id, price FROM eshop_listings WHERE eshop_id = ? AND listed = 1 AND price IS NOT NULL').all(idParam(req.params.id)) as Array<{ product_id: number; price: number }>;
+    res.json(Object.fromEntries(rows.map((row) => [row.product_id, row.price])));
   });
 
   router.put('/eshops/:id/category-commissions', guard('eshops.manage'), (req, res) => {

@@ -56,6 +56,28 @@ async function tamperedBackup(source: string, target: string, change: (db: Datab
   rmSync(dbFile);
 }
 
+/**
+ * A table made again without some columns added by later migrations (SQLite can't drop a column with a foreign key).
+ * The legacy rename keeps other tables' references pointing at the table's name.
+ */
+function withoutColumns(db: Database.Database, table: string, definitions: string[]) {
+  const schema = (type: string) => db.prepare('SELECT sql FROM sqlite_schema WHERE tbl_name = ? AND type = ? AND sql IS NOT NULL').pluck().all(table, type) as string[];
+  const others = [...schema('index'), ...schema('trigger')];
+  // ADD COLUMN puts each column's definition, as the migration wrote it, at the end of the table's.
+  let sql = schema('table')[0]!;
+  for (const definition of definitions) {
+    if (!sql.includes(`, ${definition}`)) throw new Error(`${table} has no column ${definition}`);
+    sql = sql.replace(`, ${definition}`, '');
+  }
+  const drop = definitions.map((definition) => definition.split(' ')[0]);
+  const columns = (db.pragma(`table_info(${table})`) as Array<{ name: string }>).map((c) => c.name).filter((name) => !drop.includes(name)).join(', ');
+  db.pragma('foreign_keys = OFF');
+  db.pragma('legacy_alter_table = ON');
+  db.exec(`ALTER TABLE ${table} RENAME TO ${table}_now; ${sql}; INSERT INTO ${table} (${columns}) SELECT ${columns} FROM ${table}_now; DROP TABLE ${table}_now;`);
+  for (const statement of others) db.exec(statement);
+  db.pragma('legacy_alter_table = OFF');
+}
+
 describe('making backups (FR-B1)', () => {
   it('backs up the database and the photos into one file, while the app is in use', async () => {
     const made = (await main.post('/api/backups').expect(201)).body as BackupFile;
@@ -260,6 +282,12 @@ describe('restore (FR-B3)', () => {
         `DROP TABLE money_movements; DROP TABLE expenses; ALTER TABLE sale_payments DROP COLUMN merchant_fee;
          DROP INDEX customer_returns_date; DROP INDEX account_entries_date; DROP INDEX consignor_payouts_date; DROP INDEX deliveries_created;`,
       );
+      // …and from before the client's changes of 2026-12-06 (migrations 7 to 11): no e-shop listings, payments to
+      // e-shops, e-shop prices in the price history, supplier payments from accounts in another currency, or users'
+      // preferences.
+      db.exec('DROP TABLE eshop_listings; DROP TABLE eshop_commission_entries; DROP TABLE eshop_payments; ALTER TABLE users DROP COLUMN preferences;');
+      withoutColumns(db, 'price_changes', ['eshop_id INTEGER REFERENCES eshops (id)']);
+      withoutColumns(db, 'supplier_payments', ['account_currency TEXT REFERENCES currencies (code)', 'account_amount INTEGER CHECK (account_amount IS NULL OR account_amount > 0)']);
       db.pragma('user_version = 5');
     });
     const inspection = (await main.post('/api/backups/inspect', { name: 'SalesManager-2026-10-01-090000-manual.smbak' }).expect(200)).body as BackupInspection;

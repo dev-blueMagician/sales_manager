@@ -156,8 +156,12 @@ export interface SupplierPaymentSummary {
   supplierName: string;
   date: string;
   accountName: string;
+  /** What it pays off, in the currency of the purchases it pays. */
   currencyCode: string;
   amount: number;
+  /** What left the account, when the account is in another currency; otherwise null (the same as above). */
+  accountCurrencyCode: string | null;
+  accountAmount: number | null;
   /** Not yet set against a purchase: a credit with the supplier. */
   unallocated: number;
   reference: string | null;

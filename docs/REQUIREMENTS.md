@@ -3,6 +3,11 @@
 Status: **confirmed for building**, 2026-11-27. The client answered Q1, Q2, Q4, Q5 and Q7. The other points follow
 common practice as defaults D1–D10 (section 18), which the client can ask to change after trying the app.
 
+**Changed at the client's request on 2026-12-06** (section 18, "Client changes"): e-shops only introduce customers
+and are paid a commission (9.3); goods are listed on e-shops with their own price there (FR-E8, FR-E9); purchases
+are paid from several accounts and currencies (FR-P2, FR-P3); each user picks a language and appearance (NFR-9,
+NFR-11); the database can be opened in Navicat 16 (FR-B6).
+
 Companion documents: [PROJECT_PLAN.md](PROJECT_PLAN.md) (phases and schedule) and [GLOSSARY.md](GLOSSARY.md)
 (the trade terms used here, and how they map to the words in the original request).
 
@@ -25,9 +30,10 @@ follow from those records.
 **Three ways of selling** (the original terms in brackets; [GLOSSARY.md](GLOSSARY.md) explains them):
 
 1. **Direct sale**: to a customer in the store, or delivered to them by a courier.
-2. **E-shop sales** ("Consignment Sales"): e-shops list our goods, take orders and keep a commission, usually
-   5–10%. The goods stay in our store, and we deliver them. Because the e-shop never holds the goods, this isn't
-   consignment; it is selling through an online marketplace.
+2. **E-shop sales** ("Consignment Sales"): e-shops advertise our goods and pass on orders, and we pay them a
+   commission per order, usually 5–10%. The goods stay in our store, where they can also be sold at the counter, and
+   we deliver them; the customer pays us. Because the e-shop never holds the goods or the money, this isn't
+   consignment: the e-shop is an introducer.
 3. **Consignment in** ("sales on behalf of others"): a consignor leaves goods with us. We sell them and pay the
    consignor afterwards, either a fixed amount per item or a percentage of the price.
 
@@ -184,7 +190,7 @@ The same scheme as the Restaurant Manager, written for Node with its built-in `c
 | See cost prices, profit, balances and statistics | yes | no: only their own sales today |
 | Products and prices, suppliers, purchases, supplier payments, returns to suppliers | yes | no |
 | E-shop orders (entered as delivery sales) | yes | yes |
-| E-shop settlements | yes | no |
+| Goods listed on e-shops, and payments of their commission | yes | no |
 | Consignment-in receipts and consignor payouts | yes | no |
 | Expenses | yes | setting (petty cash only) |
 | Settings, users, devices, currencies, rates, payment methods, backup, audit log | yes | no |
@@ -353,7 +359,9 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   purchase, in one step:
   - adds the stock and updates the average cost
   - records what we owe the supplier, due on the invoice date plus the payment terms
-  - records any part paid now (method, currency, amount).
+  - records what is paid now: any number of payments, each from a money account in that account's currency (the
+    cash drawer, the bank, an e-wallet), as in FR-P3. What they don't pay off stays owed; paying more leaves a credit
+    with the supplier.
 
   New products and variants can be made from the purchase form, and their labels printed afterwards.
 - **FR-P3** **Buying on credit.** What we owe is kept per supplier and per currency. A **payment to a supplier**
@@ -361,9 +369,17 @@ barcode. A product that comes in only one size and colour has one variant, "One 
   due first by default, or by hand. Anything left over is a credit with that supplier, used against later
   purchases. The Admin's dashboard lists what is overdue or due within 7 days.
 
-  A payment is in the currency of the money account it is paid from, and pays purchases in that currency. Paying
-  a debt in one currency with money in another (exchanging it first) is two steps: a transfer between accounts
-  (FR-C6), then the payment.
+  A payment leaves one money account, in that account's currency, and pays purchases in any currency the supplier
+  is owed (client change of 2026-12-06).
+  - When the two currencies differ, the payment keeps both amounts: what left the account, and what it pays off in
+    the purchases' currency. What it pays off is worked out at the day's rates, unless the amount the supplier
+    agreed is typed; the rate that amount implies is kept with the payment.
+  - With no rate for the day in either currency, what it pays off must be typed.
+  - Reversing it puts back into the account exactly what left it.
+
+  Example (home currency USD, 1 EUR = 1.10 USD): a purchase of €100.00 is paid $55.00 from the dollar drawer (€50.00
+  at the rates), €20.00 from the euro drawer, and $30.00 from the bank, which the supplier agrees pays off €25.00
+  (1 EUR = 1.20 USD for that payment). €5.00 is still owed.
 - **FR-P4** **Return to supplier** ("returning the goods to the provider"): the supplier, the purchase the goods
   came from, the lines and quantities, and a reason (damaged, wrong item, unsold). Stock goes out at average cost.
   It makes a credit note that reduces what we owe, or a refund that we receive.
@@ -427,8 +443,8 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
   height and weight (FR-K2).
 - **FR-S4** **Sale type:** in the store, or for delivery (9.2). An e-shop order is a delivery sale on that
   e-shop's channel (9.3).
-- **FR-S5** **Payment:** a split payment in any currency (FR-C4). A delivery sale can be paid now, by **cash on
-  delivery**, or partly each. An e-shop order is **paid to the e-shop** (FR-E3).
+- **FR-S5** **Payment:** a split payment in any currency (FR-C4). A delivery sale, including an e-shop order, can be
+  paid now, by **cash on delivery**, or partly each: the customer always pays the store (FR-E3).
 - **FR-S6** **Saving**, in one transaction: the sale; its lines, each with its cost at that moment (the average
   cost, or what the consignor will get); the stock movements; the payments; the delivery; what we owe consignors;
   and the audit entry. The other PC is told at once (FR-D5). Each sale has a number such as `S-2026-000123`.
@@ -468,12 +484,15 @@ The clerk's main screen, built for speed with the keyboard and a barcode scanner
 
 ### 9.3 E-shop sales ("Consignment Sales")
 
-E-shops (online shops and marketplaces) list our goods and take orders. The goods stay in our store, and we pack and
-deliver them (9.2). The e-shop takes the customer's money and pays us later, less its commission (Q4). The app
-doesn't connect to the e-shops' systems: their orders are typed in.
+E-shops (online shops and marketplaces) **introduce customers**: they advertise our goods and pass on orders. They
+don't hold or store the goods and don't take the customer's money (client change of 2026-12-06, replacing Q4's first
+answer). The goods stay in our store, where they can also be sold at the counter; we pack and deliver them (9.2). The
+customer pays the store, in cash or by card, at the counter, in advance by transfer, or on delivery to the courier,
+and the store pays each e-shop a **commission per order** later. The app doesn't connect to the e-shops' systems:
+their orders are typed in.
 
-- **FR-E1** An **e-shop** has a name, contact, website, currency, settlement period (weekly or monthly), payment
-  terms and a **default commission**.
+- **FR-E1** An **e-shop** has a name, contact, website, the currency we pay it in, how often we pay it (weekly or
+  monthly), payment terms and a **default commission**.
 - **FR-E2** **Commission rules.** A commission is either a **%** of the price (such as 8%) or a **fixed amount** per
   item (such as 50). As in marketplaces' fee tables, the most specific rule wins:
   1. the rule for that product on that e-shop, set on the product's form (Q4: each product can differ)
@@ -485,44 +504,61 @@ doesn't connect to the e-shops' systems: their orders are typed in.
   - The category rule is looked for on the product's own category, then on its parent category.
   - The product page shows which rule each e-shop would use, and the sale uses the same rule.
 - **FR-E3** **Orders.** An e-shop order is entered as a delivery sale (9.2) on that e-shop's channel, with the
-  e-shop's order number. It is paid to the e-shop, so the clerk enters no payment. Stock leaves when it is saved.
-  The e-shop can't see our stock, so the sale screen warns when an item is low, and the clerk tells the e-shop when
-  an ordered item has run out.
-  - The order number and the delivery address and phone are required. The delivery is handled as in 9.2, with
-    nothing to collect on delivery.
+  e-shop's order number if it has one. It is paid like any delivery sale: now, by cash on delivery, or partly each
+  (FR-S5, FR-S12). Stock leaves when it is saved. The e-shop can't see our stock, so the sale screen warns when an
+  item is low, and the clerk tells the e-shop when an ordered item has run out.
+  - Each item is priced at the e-shop's own price when it is listed there with one (FR-E8), else at the store price;
+    an item on sale as damaged keeps its damaged price.
   - The warning shows when the order leaves the item at or below its reorder level, or with none left.
   - The clerk enters e-shop orders but doesn't see the commission; the Admin sees it on the sale.
   - Height and weight are required on e-shop orders as on every sale (FR-K2). *To confirm with the client: the clerk
     may not know them for an online order.*
-- **FR-E4** **What the e-shop owes us.** Each line keeps its commission rule and amount. A % commission is worked
-  out on the line's price after discounts, without the delivery fee unless the e-shop's setting includes it (D2).
-  The e-shop owes us the order's total, including the delivery fee it collected, less the commission.
+- **FR-E4** **What we owe the e-shop.** Each line keeps its commission rule and amount. A % commission is worked out
+  on the line's price after discounts, without the delivery fee unless the e-shop's setting includes it (D2). We owe
+  the e-shop the order's commission plus its fee per order.
 
   Example: a dress at 1,000 with an 8% commission and a shirt at 500 with a fixed commission of 50, plus a delivery
-  fee of 60. The commission is 80 + 50 = 130, and the e-shop owes us 1,000 + 500 + 60 − 130 = 1,430.
-  - The e-shop's fee per order is taken off too.
+  fee of 60. The customer pays the store 1,560. The commission is 80 + 50 = 130, which we owe the e-shop, with its
+  fee per order if it has one.
   - When the e-shop takes its commission on the delivery fee as well (D2), it takes its default % on it.
-  - What each e-shop owes is a ledger in the home currency: each order adds, and returns, failed deliveries, voids
-    and payments take off.
-- **FR-E5** **Returns and failed deliveries** of e-shop orders follow FR-S13 and FR-S11, on that e-shop's channel. A
-  return cancels what the e-shop owed for those goods: their price less their commission. As on the big
-  marketplaces, an e-shop can be set to keep part of its commission on a return (a %, 0 by default), and its fixed
-  per-order fee; that part is recorded as a fee (D3).
-  - The e-shop refunds its customer, so no money is paid back at the counter, and goods from an e-shop order
-    aren't exchanged at the counter.
-  - A failed delivery is a return of the whole order: the e-shop keeps its fee per order and its share of the
-    lines' commission; its commission on the delivery fee goes back with the fee.
-  - A void, which is a mistake put right on the same day, cancels the order completely.
-- **FR-E6** **Settlement.** When the e-shop pays (method, currency, amount), the payment is allocated to its orders,
-  the oldest first. Any difference, such as bank charges, is recorded with a reason.
-  - The money goes into any account, in its currency, at the day's rate unless the Admin types one.
-  - The difference is in the home currency, and can be either way. A small balance can be settled by a difference
-    alone.
-  - Orders are paid oldest first: what each order is owed after its returns is worked out from the payments, so
-    nothing is allocated by hand.
-  - A payment entered by mistake is reversed: the money leaves the account again, and the orders are owed again.
-- **FR-E7** **E-shop statement** for a period: orders, returns, commission, payments and what it still owes.
+  - What we owe each e-shop is a ledger in the home currency: each order adds; returns, failed deliveries, voids and
+    our payments take off.
+  - The commission is a cost of the sale: profit (FR-R3) counts it as e-shop fees.
+- **FR-E5** **Returns and failed deliveries** of e-shop orders follow FR-S13 and FR-S11. The store refunds the
+  customer, as for any sale, and goods from an e-shop order can be exchanged at the counter. A return takes the
+  commission on the goods returned off what we owe, less any part the e-shop keeps: as on the big marketplaces, an
+  e-shop can be set to keep part of its commission on a return (a %, 0 by default), and its fee per order (D3).
+  - A failed delivery is a return of the whole order: the e-shop keeps its fee per order and its share of the lines'
+    commission; its commission on the delivery fee goes with the fee.
+  - A void, which is a mistake put right on the same day, cancels what the order added completely.
+  - Orders entered before 2026-12-06 were paid to the e-shop. Their returns are refused at the counter: the e-shop
+    refunds its customer.
+- **FR-E6** **Paying an e-shop.** When the store pays an e-shop (from which money account, the amount, a reference),
+  the payment covers its orders, the oldest first. Any difference, such as a discount the e-shop gives or bank
+  charges, is recorded with a reason.
+  - The money leaves any account, in its currency, at the day's rate unless the Admin types one.
+  - The difference is in the home currency and can be either way. A small balance can be settled by a difference
+    alone. A difference that lowers what we owe lowers the e-shop fees in profit.
+  - Orders are covered oldest first: what each order still needs after its returns is worked out from the payments,
+    so nothing is allocated by hand.
+  - A payment entered by mistake is reversed: the money goes back into the account, and the orders are owed again.
+- **FR-E7** **E-shop statement** for a period: orders, returns, commission, our payments and what we still owe it.
   It is printed, or saved as PDF, from the browser, or downloaded as an Excel workbook.
+- **FR-E8** **Listing goods on an e-shop** (client change of 2026-12-06). A product is marked as listed on an e-shop,
+  with a tick on the product's page or from the e-shop's goods page (FR-E9), and can have its own price there,
+  different from the store's; without one, the store price is used.
+  - Listing doesn't move stock: the goods stay in the store and can be sold at the counter or through any e-shop.
+  - Taking a product off an e-shop keeps its history; listing it again starts a new "listed since" date.
+  - Changes of an e-shop price go into the product's price history, marked with the e-shop.
+- **FR-E9** **Goods on an e-shop.** For each e-shop, the Admin sees the goods listed there, for a chosen month:
+  - each product's store price and price on the e-shop, how many are in the store and their value at the e-shop's price
+  - how many were sold through the e-shop that month and for how much; how many were sold elsewhere (at the counter
+    or through other e-shops); how many through the e-shop in all; when it last sold there; and since when it is
+    listed
+  - totals of the products, items in the store, their value, and the month's sales through the e-shop.
+
+  Goods are added (several at once, at the store price), re-priced and taken off from the same page, and the list
+  downloads as an Excel workbook.
 
 ### 9.4 Consignment in: consignors ("sales on behalf of others")
 
@@ -684,7 +720,7 @@ spread over items. A product's supplier is its default supplier, or its consigno
 - **FR-R6 By supplier** (the "provider" of the request), with purchases, returns to them and what we owe them
 - **FR-R7 By courier** (the "deliverer" of the request): deliveries, delivered and failed, fees paid, COD collected
   and still held, and the average days to deliver
-- **FR-R8 By e-shop:** orders, items sold and returned, commission, and what it owes us
+- **FR-R8 By e-shop:** orders, items sold and returned, commission, what we have paid it and what we still owe it
 - **FR-R9 By consignor:** sold, payouts, owed, and unsold stock
 - **FR-R10 By customer:** top customers, and new and returning customers
 - **FR-R11** *(Could)* **By clerk**.
@@ -719,9 +755,10 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
   ```text
     cash in each currency (at that date's rate) + card, bank and e-wallet balances
     + our stock, at cost
-    + what e-shops owe us                       + COD cash still held by couriers
+    + COD cash still held by couriers
     = assets
     - what we owe suppliers                     - what we owe consignors
+    - commission we owe e-shops
     = net assets
   ```
 
@@ -735,7 +772,7 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
 **Home screens:**
 
 - **Admin dashboard:** sales today (live) and this month against last month, profit this month, the mix of payment
-  methods, approval requests, low stock, deliveries waiting or out, COD still with couriers, e-shop settlements due,
+  methods, approval requests, low stock, deliveries waiting or out, COD still with couriers, e-shop commission due,
   consignor payouts due, supplier payments due, old exchange rates, and slow movers.
   - This month is compared with last month up to the same day. Profit is net profit. The last 30 days are drawn as
     a chart. It updates by itself when anything changes, and every minute.
@@ -751,6 +788,7 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
 - Limits for Users: discount limit, return period, the cash difference that needs approval, and the "setting" items
   of FR-A3.
 - Idle lock minutes; the days after which consigned items and slow movers are flagged.
+- Each user's language and appearance, under My account (NFR-9, NFR-11).
 - Printing: receipt paper size and label layout.
 
 ## 13. Backup and data
@@ -787,6 +825,11 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
     signed out, since the sessions and devices are those of the backup, and the sign-in page says why.
 - **FR-B4** **Nothing that has been used is deleted.** Records are deactivated, voided or reversed. Only drafts can be
   deleted.
+- **FR-B6** **Opening the database in Navicat 16** (client change of 2026-12-06), to look at and change data
+  directly. The tables are made without SQLite's STRICT keyword (added in SQLite 3.37, 2021), which older SQLite,
+  such as Navicat's own, can't read; the server checks every value anyway. Navicat's changes bypass the app's rules,
+  so the guide (`docs/guides/navicat-guide.md`) says what is safe: back up first, work on the main PC, and change
+  only master data; ledgers are protected by triggers. Changes made in Navicat aren't in the audit log.
 - **FR-B5** *(Should)* **Demo data** for training: a separate demo database with a few months of example sales,
   consignments and deliveries.
   - The Admin makes the **training copy** in Settings: a separate store, with its own database and photos in the
@@ -794,7 +837,7 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
     banner saying it is the training copy.
   - Its four months of example trading are made through the app's own API, as a clerk and the Admin would make them:
     purchases and supplier payments, sales with customers' heights and weights, discounts, deliveries paid on
-    delivery, e-shop orders and settlements, consigned goods and payouts, returns, damaged goods, expenses, transfers
+    delivery, e-shop orders, listings and commission payments, consigned goods and payouts, returns, damaged goods, expenses, transfers
     and day closes. So every ledger in it agrees. It uses the real store's name, home currency and price level.
   - It has its own accounts (`admin` / `training-admin` and `clerk` / `training-clerk`), shown on the page. It can
     be made again to start over, or removed.
@@ -821,11 +864,23 @@ delivered. A new customer is one whose first sale is in the period; the 50 top c
   plain text.
 - **NFR-8 Reliability.** The service restarts itself after a crash. SQLite runs in WAL mode. A UPS for the main PC is
   recommended.
-- **NFR-9 Language.** English. All text goes through a translation layer (react-i18next), so another language can be
-  added without changing code. Dates and numbers follow the chosen format.
+- **NFR-9 Languages.** English, Simplified Chinese and Russian (client change of 2026-12-06). Each user picks theirs
+  under My account; it follows them to either PC. Before signing in, the sign-in, activation and first-run pages
+  have a language picker, and the browser remembers the last language used.
+  - All screen text goes through a translation layer (react-i18next), one file per language, so another language
+    can be added without changing code. A text not yet translated shows in English.
+  - The server's messages (errors, and why something can't be done) are translated too: the browser names its
+    language with each request. A test keeps every message in the code translated in both languages.
+  - Ant Design's own texts (date pickers, tables) and month and weekday names follow the language. Numbers and money
+    keep one format in every language, as on receipts.
+  - The product import reads column names in any of the three languages, and its template is written in the user's.
 - **NFR-10 Tests.** Money, stock, consignment, commission, profit and licence rules have unit tests. Every API route
   has tests for its rules and its roles. The main flows (sale, split payment, exchange, delivery with COD, an e-shop
   order, consignment in, day close) have end-to-end browser tests.
+- **NFR-11 Appearance** (client change of 2026-12-06). Each user picks a light or dark theme, or one that follows
+  Windows; an accent colour (eight to choose from); standard or compact spacing; standard or large text; and
+  standard, rounded or square corners. Changes apply at once and are kept with the account. Receipts, labels and
+  anything printed stay black on white.
 
 ## 15. Architecture
 
@@ -903,7 +958,10 @@ sales-manager/
   customer_returns --< return_lines, refunds          (an exchange links a return to a sale)
 
   eshops --< sales (an e-shop order is a sale on that e-shop's channel, with its commission)
-         --< eshop_entries (what it owes: orders, returns, payments)  --< eshop_settlements
+         --< eshop_listings >-- products (listed or not, and its price there)
+         --< eshop_commission_entries (what we owe it: orders, returns, payments)  --< eshop_payments
+         (eshop_entries and eshop_settlements hold orders from before 2026-12-06, when e-shops took the money)
+  users.preferences (language and appearance, JSON)
   expenses        day_closes --< cash_counts
 ```
 
@@ -967,9 +1025,9 @@ Any of these can be added later.
 - **Q1 The two PCs.** The main PC is the Admin's PC. The clerk's PC only uses a browser: no data is stored on it,
   and there is no offline mode (section 2).
 - **Q2 Node.** It must be below 20, so Node 18.20 is used.
-- **Q4 E-shops.** E-shops don't hold our goods; we keep and deliver them. Every e-shop takes the customer's money
-  and pays us later, less its commission. The commission can be different for each product, as a fixed amount or a
-  % (section 9.3).
+- **Q4 E-shops.** E-shops don't hold our goods; we keep and deliver them. The commission can be different for each
+  product, as a fixed amount or a % (section 9.3). *Changed on 2026-12-06:* e-shops don't take the customer's money
+  either (see below).
 - **Q5 Consignment in.** All four kinds of payout rule are supported (FR-N1).
 - **Q7 Tax.** No tax, and no fiscal printer or e-invoices.
 
@@ -980,13 +1038,15 @@ for any of these to change after trying the app.
   Shopify and most POS systems (FR-G3). If "offered price" meant the price on the tag before bargaining, the
   compare-at price covers it.
 - **D2 What an e-shop's % commission is taken on** (Q4): the goods' price after discounts, without the delivery
-  fee. A setting per e-shop adds the delivery fee, as some marketplaces do (FR-E4).
-- **D3 E-shop commission on returns** (Q4): given back in full, as most marketplaces do. An e-shop can be set to keep
-  part of it, and its fixed per-order fee (FR-E5).
+  fee. A setting per e-shop adds the delivery fee, as some marketplaces do (FR-E4). The price is the e-shop's own
+  when it has one (FR-E8).
+- **D3 E-shop commission on returns** (Q4): we no longer owe it for goods that come back, as most marketplaces do.
+  An e-shop can be set to keep part of it, and its fixed per-order fee (FR-E5).
 - **D4 Prices of consigned goods** (Q5): the store sets the selling price, with an optional minimum agreed with the
   consignor. Clerks may discount within their usual limit, and the payout rule decides who bears the discount
   (FR-N2).
-- **D5 Language** (Q6): English, ready for translation (NFR-9).
+- **D5 Language** (Q6): English, ready for translation (NFR-9). *Changed on 2026-12-06:* English, Simplified
+  Chinese and Russian, chosen by each user.
 - **D6 Hardware** (Q8): none is needed. A USB barcode scanner, any printer (80 mm receipt or A4) and a webcam are
   used if present. With no printer, receipts are shown on screen or saved as PDF, and labels are left out.
 - **D7 Currencies and payment methods** (Q9): the home currency is picked at first run from the standard currency
@@ -998,3 +1058,19 @@ for any of these to change after trying the app.
   hangers and tags (section 10).
 - **D10 Height and weight** (Q12): once per sale, and a line can name someone else's (FR-K2); in centimetres and
   kilograms.
+
+**Client changes** of 2026-12-06, after trying the app:
+
+- **E-shops are introducers** (replacing part of Q4). E-shops only advertise our goods. The customer pays the store
+  directly, in cash or by card, often on delivery to the courier, and the store pays the courier for the delivery.
+  Each e-shop is paid a commission per order, which the store pays it later (9.3, FR-E4, FR-E6).
+- **Goods on e-shops.** A product is marked as listed on an e-shop, with its own price there; listed goods are still
+  sold in the store. Each e-shop's page of goods shows what is listed, what is in the store and what sold through it
+  (FR-E8, FR-E9).
+- **Purchases in several currencies and methods.** A purchase, or a later payment to the supplier, can be paid from
+  several money accounts, each in its own currency (FR-P2, FR-P3).
+- **Languages and styles.** Simplified Chinese and Russian as well as English, and a choice of appearance, for each
+  user (NFR-9, NFR-11).
+- **Navicat 16.** The database can be opened, and changed, in Navicat 16 (FR-B6).
+- **Prices typed in another currency** were shown with another currency's symbol (a Hong Kong dollar price as
+  "$ 100.00"). Symbols shared by several currencies are now written in full, such as "HK$" (migration 7).

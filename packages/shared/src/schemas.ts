@@ -71,6 +71,40 @@ export const changePasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
+// ---- Each user's language and appearance ----
+
+export const LANGUAGES = ['en', 'zh', 'ru'] as const;
+export type Language = (typeof LANGUAGES)[number];
+/** light, dark, or as Windows is set. */
+export const THEMES = ['light', 'dark', 'system'] as const;
+export const ACCENTS = ['blue', 'green', 'teal', 'purple', 'pink', 'red', 'orange', 'graphite'] as const;
+export type Accent = (typeof ACCENTS)[number];
+export const DENSITIES = ['comfortable', 'compact'] as const;
+export const TEXT_SIZES = ['normal', 'large'] as const;
+export const CORNERS = ['standard', 'rounded', 'square'] as const;
+
+export const preferencesSchema = z.object({
+  language: z.enum(LANGUAGES).default('en'),
+  theme: z.enum(THEMES).default('light'),
+  accent: z.enum(ACCENTS).default('blue'),
+  density: z.enum(DENSITIES).default('comfortable'),
+  textSize: z.enum(TEXT_SIZES).default('normal'),
+  corners: z.enum(CORNERS).default('standard'),
+});
+export type Preferences = z.infer<typeof preferencesSchema>;
+export const DEFAULT_PREFERENCES: Preferences = preferencesSchema.parse({});
+
+/** Stored preferences, each one that is missing or no longer known taken from the defaults. */
+export function readPreferences(value: unknown): Preferences {
+  const stored = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...DEFAULT_PREFERENCES };
+  for (const key of Object.keys(DEFAULT_PREFERENCES) as Array<keyof Preferences>) {
+    const field = preferencesSchema.shape[key].safeParse(stored[key]);
+    if (field.success && stored[key] !== undefined) out[key] = field.data;
+  }
+  return out as Preferences;
+}
+
 export const setPinSchema = z.object({
   currentPassword: z.string().min(1, 'Required').max(128),
   pin: pinSchema,

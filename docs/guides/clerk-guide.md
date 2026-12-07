@@ -14,6 +14,8 @@ training account.
 - The first time you sign in, you choose your own password.
 - If you leave the PC for a while, the screen locks itself. Type your password to carry on. When you step away,
   click the lock button at the top right.
+- To use Sales Manager in Chinese or Russian, pick the language under the sign-in box. Once signed in, **My account
+  → Language and appearance** keeps your language for you, and lets you choose a dark theme, larger text and more.
 - Sales Manager runs on the Admin's PC, the main PC. If the window says it can't reach the server, check that the
   main PC is switched on and that this PC is connected to the store network.
 
@@ -69,8 +71,9 @@ arrives. If it can't be delivered, mark it **Failed** and say why: the goods com
 
 ## E-shop orders
 
-An order from an e-shop is entered like a delivery: choose **E-shop**, pick the e-shop and type its **order number**
-and the delivery address. No payment is taken: the e-shop has the customer's money, and pays the store later.
+An order from an e-shop is entered like a delivery: choose **E-shop**, pick the e-shop, type its **order number** if
+it has one, and the delivery address. The items are priced at the e-shop's price. The customer pays the store, as
+for any delivery: whatever isn't paid now is collected by the courier on delivery.
 
 ## Returns and exchanges
 

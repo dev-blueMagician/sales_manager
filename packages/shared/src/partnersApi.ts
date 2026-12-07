@@ -141,28 +141,27 @@ export interface EshopBalance {
   eshopId: number;
   eshopName: string;
   currencyCode: string;
-  /** What the e-shop owes us now, in the home currency. */
+  /** The commission the store owes the e-shop now, in the home currency. */
   owed: number;
-  /** Orders not yet fully paid. */
+  /** Orders whose commission isn't fully paid. */
   openOrders: number;
   oldestOpenDate: string | null;
-  lastSettlementDate: string | null;
+  lastPaymentDate: string | null;
 }
 
-/** An order with something still owed for it: the payments cover the orders oldest first (FR-E6). */
+/** An order whose commission isn't fully paid: the payments cover the orders oldest first (FR-E6). */
 export interface EshopOpenOrder {
   saleId: number;
   saleNumber: string;
   orderNo: string | null;
   date: string;
   total: number;
-  commission: number;
-  /** What the e-shop owes for it after returns, and what is still unpaid. */
-  due: number;
+  /** What the store owes for it after returns, and what is still unpaid. */
+  owed: number;
   left: number;
 }
 
-export interface EshopSettlementSummary {
+export interface EshopPaymentSummary {
   id: number;
   number: string;
   eshopId: number;
@@ -184,12 +183,12 @@ export interface EshopSettlementSummary {
 export interface EshopAccount {
   balance: EshopBalance;
   openOrders: EshopOpenOrder[];
-  settlements: EshopSettlementSummary[];
+  payments: EshopPaymentSummary[];
 }
 
-export type EshopEntryKind = 'order' | 'return' | 'void' | 'failed' | 'settlement' | 'difference' | 'settlement_reversal';
+export type EshopEntryKind = 'order' | 'return' | 'void' | 'failed' | 'payment' | 'difference' | 'payment_reversal';
 
-/** An e-shop's statement (FR-E7). */
+/** An e-shop's statement (FR-E7): the orders it brought, their commission, goods back, and what the store paid it. */
 export interface EshopStatement {
   eshopName: string;
   from: string | null;
@@ -201,17 +200,58 @@ export interface EshopStatement {
     number: string;
     orderNo: string | null;
     description: string | null;
-    /** For orders: their total and commission. */
+    /** For orders: their total. */
     total: number | null;
-    commission: number | null;
-    /** The e-shop's commission kept on goods that came back. */
-    fee: number;
+    /** The commission the e-shop keeps on goods that came back. */
+    kept: number;
     increase: number;
     decrease: number;
     balance: number;
   }>;
   closing: number;
-  totals: { orders: number; returns: number; commission: number; fees: number; settled: number };
+  /** orders: the orders' totals; commission: their commission and fees; returned: commission given back; paid: payments and differences. */
+  totals: { orders: number; commission: number; returned: number; kept: number; paid: number };
+}
+
+/** A product listed on an e-shop, with what the e-shop goods page shows about it. */
+export interface EshopListingRow {
+  productId: number;
+  code: string;
+  title: string;
+  photo: string | null;
+  categoryName: string | null;
+  /** The store price, and the price on the e-shop (null: the store price). */
+  storePrice: number;
+  price: number | null;
+  /** Items on hand in the store (all sizes and colours), and their value at the e-shop price. */
+  onHand: number;
+  value: number;
+  /** Through this e-shop: items sold this month and their amount; items sold ever. */
+  soldThisMonth: number;
+  amountThisMonth: number;
+  soldTotal: number;
+  /** Items sold in the store and on other channels this month. */
+  soldElsewhereThisMonth: number;
+  lastSold: string | null;
+  listedAt: string | null;
+}
+
+export interface EshopListings {
+  eshopId: number;
+  eshopName: string;
+  month: string;
+  rows: EshopListingRow[];
+  totals: { products: number; onHand: number; value: number; soldThisMonth: number; amountThisMonth: number };
+}
+
+/** A product's listing on each e-shop, for its page. */
+export interface ProductListing {
+  eshopId: number;
+  eshopName: string;
+  active: boolean;
+  listed: boolean;
+  price: number | null;
+  listedAt: string | null;
 }
 
 /** An e-shop order line's commission, for the sale's details (Admin only). */

@@ -11,7 +11,7 @@ import { consignmentTerms, consignorEntry } from './consignment';
 import { eshopEntry, eshopRow } from './eshopAccounts';
 import { homeCurrency } from './money';
 import { addDays, made, nextNumber } from './records';
-import { createSale, recordMoney, resolvePayment, type Seller } from './sales';
+import { createSale, paidToEshop, recordMoney, resolvePayment, type Seller } from './sales';
 import { getSalesSettings } from './settings';
 import { locationId, receiveStock, unitCostNow } from './stock';
 
@@ -66,10 +66,10 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
     if (sale.status !== 'completed') throw conflict('That sale was voided, or its delivery failed: there is nothing to return.');
     const delivery = db.prepare('SELECT status FROM deliveries WHERE sale_id = ?').get(sale.id) as { status: string } | undefined;
     if (delivery && delivery.status !== 'delivered') throw conflict("That sale hasn't been delivered yet. If the delivery failed, mark it failed on the Deliveries page.");
-    // The e-shop took the customer's money, so it refunds them; we take the goods back and it owes us less (FR-E5).
-    if (sale.eshop_id !== null) {
-      if (mode === 'exchange') throw conflict("Goods from an e-shop order can't be exchanged here: take them back, and the e-shop refunds its customer.");
-      if (input.refunds.length > 0) throw fieldError('refunds', 'The e-shop refunds its customer: no money is paid back here');
+    // An e-shop order is returned like any sale: the store refunds the customer, and owes the e-shop less (FR-E5). An
+    // order from before e-shops became introducers was paid to the e-shop, which refunds its customer.
+    if (sale.eshop_id !== null && paidToEshop(db, sale.id)) {
+      throw conflict('This order was paid to the e-shop under the earlier arrangement: the e-shop refunds its customer.');
     }
   }
 
@@ -170,17 +170,18 @@ export function createReturn(db: Db, clock: Clock, seller: Seller, input: Return
     }
     if (sale && sale.eshop_id !== null) {
       const keep = eshopRow(db, sale.eshop_id)!.return_keep_bp;
-      const changes = lines.map((line) => eshopReturn(line.refund, line.commission, keep));
+      const changes = lines.map((line) => eshopReturn(line.commission, keep));
       eshopEntry(db, clock, actor, {
         eshopId: sale.eshop_id,
         kind: 'return',
         amount: changes.reduce((sum, change) => sum + change.change, 0),
-        fee: changes.reduce((sum, change) => sum + change.kept, 0),
+        kept: changes.reduce((sum, change) => sum + change.kept, 0),
         saleId: sale.id,
         returnId: id,
         date: today,
       });
-    } else if (mode === 'refund') {
+    }
+    if (mode === 'refund') {
       refund(db, clock, seller, { returnId: id, saleId: input.saleId, amount: credit, refunds: input.refunds, today });
     }
     return { id, credit };

@@ -21,7 +21,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     response = await fetch(`/api${path}`, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-SM-Request': '1', ...(body === undefined ? {} : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }) },
+      // The server answers its messages in the screen's language.
+      headers: { 'X-SM-Request': '1', 'X-SM-Language': i18n.language, ...(body === undefined ? {} : { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }) },
       body: body === undefined ? undefined : file ? body : JSON.stringify(body),
     });
   } catch {

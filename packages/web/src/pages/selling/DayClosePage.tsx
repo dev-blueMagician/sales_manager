@@ -48,7 +48,7 @@ export function DayClosePage() {
 
   return (
     <>
-      <PageHeader title={t('dayClose.title', { date: dayjs(data.date).format('dddd D MMMM') })}>{t('dayClose.intro')}</PageHeader>
+      <PageHeader title={t('dayClose.title', { date: dayjs(data.date).format(t('dates.weekdayDayMonth')) })}>{t('dayClose.intro')}</PageHeader>
       {data.closed && <Alert type="success" showIcon style={{ marginBottom: 16 }} message={t('dayClose.closedAt', { time: dayjs(data.closed.closedAt).format('HH:mm'), name: data.closed.closedBy ?? '' })} />}
       <Row gutter={16}>
         <Col xs={24} lg={12}>

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   allocate,
+  convertCurrency,
   divRound,
   formatDecimal,
   formatMoney,
   formatPercent,
   formatRate,
   fromHome,
+  impliedRate,
   MoneyError,
   parseDecimal,
   parsePercent,
@@ -57,6 +59,31 @@ describe('toHome and fromHome', () => {
     expect(() => toHome(1.5, 2, usdToTwd, 0)).toThrow(MoneyError);
     expect(() => toHome(100, 2, 0, 0)).toThrow(MoneyError);
     expect(() => toHome(100, 4, usdToTwd, 0)).toThrow(MoneyError);
+  });
+});
+
+describe('convertCurrency and impliedRate', () => {
+  // The home currency is MNT (no decimals): 1 USD = 3,450 MNT, 1 CNY = 480.5 MNT.
+  const usd = { decimals: 2, rate: Number(parseRate('3450')) };
+  const cny = { decimals: 2, rate: Number(parseRate('480.5')) };
+
+  it('converts between two foreign currencies in one rounding', () => {
+    // USD 100.00 is 345,000 MNT, which is CNY 718.0020...: 71,800 fen.
+    expect(convertCurrency(10_000, usd, cny)).toBe(71_800);
+    expect(convertCurrency(71_800, cny, usd)).toBe(10_000);
+    // Into and out of the home currency, as toHome and fromHome.
+    const mnt = { decimals: 0, rate: Number(parseRate('1')) };
+    expect(convertCurrency(10_000, usd, mnt)).toBe(toHome(10_000, 2, usd.rate, 0));
+    expect(convertCurrency(345_000, mnt, usd)).toBe(fromHome(345_000, 0, usd.rate, 2));
+    expect(() => convertCurrency(100, usd, { decimals: 2, rate: 0 })).toThrow(MoneyError);
+  });
+
+  it('works out the rate an exchange was made at', () => {
+    // A supplier takes USD 100.00 for CNY 720.00: 1 CNY = 479.1666... MNT.
+    const rate = impliedRate(10_000, usd, 72_000, 2);
+    expect(rate).toBe(Number(parseRate('479.1666666667')));
+    expect(toHome(72_000, 2, rate, 0)).toBe(345_000);
+    expect(() => impliedRate(10_000, usd, 0, 2)).toThrow(MoneyError);
   });
 });
 

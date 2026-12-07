@@ -65,24 +65,31 @@ export const IMPORT_COLUMNS = [
 ] as const;
 export type ImportColumn = (typeof IMPORT_COLUMNS)[number];
 
-/** Header names people use for each column, compared without case, spaces or punctuation. */
+/**
+ * Header names people use for each column, in English, Chinese and Russian (the template is written in the screen's
+ * language), compared without case, spaces or punctuation.
+ */
 const ALIASES: Record<ImportColumn, string[]> = {
-  code: ['code', 'productcode', 'itemcode'],
-  title: ['title', 'name', 'product', 'productname'],
-  category: ['category', 'kind', 'type'],
-  brand: ['brand'],
-  sizeScale: ['sizescale', 'scale'],
-  size: ['size'],
-  colour: ['colour', 'color'],
-  barcode: ['barcode', 'ean', 'upc'],
-  costPrice: ['costprice', 'cost', 'offeredprice', 'buyingprice'],
-  sellingPrice: ['sellingprice', 'price', 'salesprice', 'saleprice'],
-  compareAtPrice: ['compareatprice', 'wasprice', 'oldprice'],
-  quantity: ['quantity', 'qty', 'stock', 'openingstock', 'onhand'],
-  supplier: ['supplier', 'provider', 'vendor'],
+  code: ['code', 'productcode', 'itemcode', '货号', '编码', '商品编码', '代码', 'код', 'артикул', 'кодтовара'],
+  title: ['title', 'name', 'product', 'productname', '名称', '商品名称', '品名', '商品', 'название', 'наименование', 'товар'],
+  category: ['category', 'kind', 'type', '分类', '类别', '品类', 'категория'],
+  brand: ['brand', '品牌', 'бренд', 'марка'],
+  sizeScale: ['sizescale', 'scale', '尺码组', '尺码表', '尺码体系', 'размернаясетка', 'сетка'],
+  size: ['size', '尺码', '尺寸', 'размер'],
+  colour: ['colour', 'color', '颜色', 'цвет'],
+  barcode: ['barcode', 'ean', 'upc', '条码', '条形码', 'штрихкод', 'баркод'],
+  costPrice: ['costprice', 'cost', 'offeredprice', 'buyingprice', '成本价', '进价', '成本', 'закупочнаяцена', 'себестоимость', 'ценазакупки'],
+  sellingPrice: ['sellingprice', 'price', 'salesprice', 'saleprice', '售价', '销售价', '零售价', '价格', 'ценапродажи', 'цена', 'розничнаяцена'],
+  compareAtPrice: ['compareatprice', 'wasprice', 'oldprice', '划线价', '原价', 'стараяцена', 'ценадоскидки'],
+  quantity: ['quantity', 'qty', 'stock', 'openingstock', 'onhand', '数量', '库存', 'количество', 'колво', 'остаток'],
+  supplier: ['supplier', 'provider', 'vendor', '供应商', 'поставщик'],
 };
 
-const squash = (text: string) => text.toLowerCase().replace(/[^a-z]/g, '');
+/** Letters only, in any script, in lower case. */
+const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}]/gu, '');
+
+/** The labels put into messages about amounts; they are translated as messages are. */
+export const IMPORT_AMOUNT_LABELS = ['Selling price', 'Cost price', 'Compare-at price'] as const;
 
 /**
  * An amount as spreadsheets write it, in either style: "1,234.50" or "1.234,50", "30.00" or "30,00". A comma is the
@@ -195,9 +202,13 @@ export function readImportRows(table: string[][], decimals: number): { rows: Imp
   return { rows, errors, missing };
 }
 
+const EXAMPLE_ROWS = ['DR-100,Linen dress,Women > Dresses,Mango,Letters,S,Black,,42.00,89.00,,3,', 'DR-100,Linen dress,Women > Dresses,Mango,Letters,M,Black,,42.00,89.00,,5,'];
+
 /** A template with the column names and two example rows. */
-export const IMPORT_TEMPLATE = [
-  'Code,Title,Category,Brand,Size scale,Size,Colour,Barcode,Cost price,Selling price,Compare-at price,Quantity,Supplier',
-  'DR-100,Linen dress,Women > Dresses,Mango,Letters,S,Black,,42.00,89.00,,3,',
-  'DR-100,Linen dress,Women > Dresses,Mango,Letters,M,Black,,42.00,89.00,,5,',
-].join('\r\n');
+export const IMPORT_TEMPLATE = ['Code,Title,Category,Brand,Size scale,Size,Colour,Barcode,Cost price,Selling price,Compare-at price,Quantity,Supplier', ...EXAMPLE_ROWS].join('\r\n');
+
+/** The template with the column names in the screen's language (in IMPORT_COLUMNS order). */
+export function importTemplate(names: readonly string[]): string {
+  const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell);
+  return [names.map(quote).join(','), ...EXAMPLE_ROWS].join('\r\n');
+}

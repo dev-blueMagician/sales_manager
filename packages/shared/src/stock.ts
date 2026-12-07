@@ -69,6 +69,23 @@ export const stockAdjustmentSchema = z.object({
 });
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentSchema>;
 
+const rateSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().default(null);
+
+/**
+ * Money paid to a supplier from one account, in the account's currency (cash, a bank transfer, an e-wallet...). When the
+ * account's currency isn't the purchase's, it pays off the amount converted at the day's rates, or `settles`: what the
+ * supplier agreed it pays off, in the purchase's currency.
+ */
+export const supplierPaymentPartSchema = z.object({
+  accountId: idSchema,
+  amount: moneySchema.refine((value) => value > 0, 'More than 0'),
+  /** Home-currency units per 1 unit of the account's currency, scaled by 10^10; left out, the day's rate. */
+  rate: rateSchema,
+  settles: moneySchema.refine((value) => value > 0, 'More than 0').nullable().default(null),
+  reference: text(60),
+});
+export type SupplierPaymentPart = z.infer<typeof supplierPaymentPartSchema>;
+
 export const purchaseSchema = z
   .object({
     supplierId: idSchema,
@@ -85,11 +102,8 @@ export const purchaseSchema = z
       .array(z.object({ variantId: idSchema, quantity: quantitySchema, unitCost: moneySchema }))
       .min(1, 'Add at least one line')
       .max(2000),
-    /** Paid at once, in part or in full (FR-P2). */
-    paidNow: z
-      .object({ accountId: idSchema, amount: moneySchema.refine((value) => value > 0, 'More than 0'), reference: text(60) })
-      .nullable()
-      .default(null),
+    /** Paid at once, in part or in full (FR-P2), from one or more accounts, each in its own currency. */
+    payments: z.array(supplierPaymentPartSchema).max(10, 'At most 10 payments').default([]),
   })
   .refine((value) => value.discount <= value.lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0), {
     message: "The discount can't be more than the goods",
@@ -102,10 +116,14 @@ const allocationsSchema = z.array(z.object({ purchaseId: idSchema, amount: money
 export const supplierPaymentSchema = z.object({
   supplierId: idSchema,
   date: dateSchema,
-  /** The money account it is paid from; the payment is in that account's currency. */
+  /** The money account it is paid from; the money leaves in that account's currency. */
   accountId: idSchema,
   amount: moneySchema.refine((value) => value > 0, 'More than 0'),
-  rate: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().default(null),
+  /** The rate of the account's currency; left out, the day's rate. */
+  rate: rateSchema,
+  /** The currency of the purchases it pays, when not the account's; `settles` is then what it pays off in it. */
+  currencyCode: z.string().trim().toUpperCase().length(3).nullable().default(null),
+  settles: moneySchema.refine((value) => value > 0, 'More than 0').nullable().default(null),
   reference: text(60),
   note: text(500),
   /** Which purchases it pays; left out, the oldest due first. Anything left is a credit with the supplier. */

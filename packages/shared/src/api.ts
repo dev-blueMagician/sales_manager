@@ -1,6 +1,7 @@
 /** Shapes of API responses that the browser and the server both rely on. */
 import type { Audience, CommissionRule, CommissionSource, CourierKind, Gender, MoneyAccountKind, PaymentType, PayoutRule, SettlementPeriod } from './catalogue';
 import type { Role, UserPermissionSettings } from './permissions';
+import type { Preferences } from './schemas';
 
 export interface ApiErrorBody {
   error: {
@@ -46,6 +47,8 @@ export interface SessionUser {
   username: string;
   displayName: string;
   role: Role;
+  /** Their language and appearance; null until they choose, when the browser keeps its last choice. */
+  preferences: Preferences | null;
 }
 
 export interface StatusResponse {
@@ -371,6 +374,8 @@ export interface PriceChange {
   costPrice: number | null;
   sellingPrice: number | null;
   compareAtPrice: number | null;
+  /** A price on this e-shop (sellingPrice null: back to the store price); null for the store's own prices. */
+  eshopName: string | null;
 }
 
 /** The commission each e-shop would take on one product, and where the rule comes from (FR-E2). */

@@ -150,6 +150,7 @@ export function LockScreen({ status }: { status: StatusResponse }) {
           </span>
         }
         width={380}
+        languages={false}
       >
         <Typography.Paragraph>{t('lock.intro', { name: status.session?.user.displayName })}</Typography.Paragraph>
         {problem && <Typography.Paragraph type="danger">{problem}</Typography.Paragraph>}

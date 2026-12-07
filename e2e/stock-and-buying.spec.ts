@@ -1,5 +1,5 @@
 /**
- * Phase 3 in a real browser: opening stock, a purchase partly paid, paying the rest, damaged goods written off, a
+ * Phase 3 in a real browser: opening stock, a purchase partly paid from two accounts, paying the rest, damaged goods written off, a
  * stock count with a scanned item, and goods returned to the supplier.
  */
 import { expect, test } from '@playwright/test';
@@ -18,7 +18,8 @@ test('the Admin buys on credit, pays, counts stock and returns goods', async ({ 
   };
   const scales = (await (await page.request.get('/api/size-scales')).json()) as SizeScale[];
   const letters = scales.find((scale) => scale.name === 'Letters')!;
-  const supplier = await post('/api/suppliers', { name: 'Wool Mill', currencyCode: (await (await page.request.get('/api/status')).json()).homeCurrency.code, sellsToUs: true, consignsToUs: false, paymentTermsDays: 30 });
+  const homeCode = (await (await page.request.get('/api/status')).json()).homeCurrency.code as string;
+  const supplier = await post('/api/suppliers', { name: 'Wool Mill', currencyCode: homeCode, sellsToUs: true, consignsToUs: false, paymentTermsDays: 30 });
   const created = await post('/api/products', {
     title: 'Wool coat',
     sellingPrice: 12_000,
@@ -42,7 +43,7 @@ test('the Admin buys on credit, pays, counts stock and returns goods', async ({ 
   await drawer.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('cell', { name: /^ADJ-/ }).first()).toBeVisible();
 
-  // ---- A purchase of 10 medium coats, 200.00 paid now ----
+  // ---- A purchase of 10 medium coats, 200.00 paid now: 150.00 by bank and 50.00 from the drawer ----
   await page.goto('/purchases/new');
   await page.getByRole('combobox', { name: 'Supplier' }).click();
   await pick(page, 'Wool Mill');
@@ -51,10 +52,17 @@ test('the Admin buys on credit, pays, counts stock and returns goods', async ({ 
   await expect(page.getByLabel('Quantity')).toHaveValue('1');
   await page.getByLabel('Quantity').fill('10');
   await page.getByLabel('Cost of one').fill('45');
-  await page.getByText('Paid now, in part or in full').click();
-  await page.getByRole('combobox', { name: 'Paid from' }).click();
-  await pick(page, 'Bank account');
-  await page.getByLabel('Amount paid').fill('200');
+  await page.getByRole('button', { name: 'plus Add a payment' }).click();
+  // The first is from the bank, for all that is owed.
+  await expect(page.getByLabel('Amount paid 1')).toHaveValue('450.00');
+  await page.getByLabel('Amount paid 1').fill('150');
+  await page.getByRole('button', { name: 'plus Add a payment' }).click();
+  await page.getByRole('combobox', { name: 'Paid from 2' }).click({ force: true });
+  await pick(page, `Cash ${homeCode} · ${homeCode}`);
+  await page.getByLabel('Amount paid 2').fill('50');
+  const paymentCard = page.locator('.ant-card').filter({ has: page.locator('.ant-card-head-title', { hasText: /^Payment$/ }) });
+  await expect(paymentCard.locator('.ant-statistic').filter({ hasText: 'Paid now' })).toContainText('200.00');
+  await expect(paymentCard.locator('.ant-statistic').filter({ hasText: 'Still owed' })).toContainText('250.00');
   await page.getByRole('button', { name: 'Post purchase' }).click();
   await expect(page.getByText('Partly paid')).toBeVisible();
   await expect(page.locator('.ant-statistic').filter({ hasText: 'Still owed' })).toContainText('250.00');

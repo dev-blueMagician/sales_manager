@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { issueResetCode, machineCodeFromIdentity } from '@sm/licence';
-import { normaliseCode, type AuditResponse, type DevicesResponse, type StatusResponse, type UserSummary } from '@sm/shared';
+import { DEFAULT_PREFERENCES, normaliseCode, type AuditResponse, type DevicesResponse, type StatusResponse, type UserSummary } from '@sm/shared';
 import { ADMIN, createTestApp, setUpStore, TEST_MACHINE_CODE, type Browser, type TestApp } from './testing';
 
 let t: TestApp;
@@ -224,6 +224,26 @@ describe('accounts and roles (FR-A2, FR-A3)', () => {
     await main.post('/api/me/pin', { currentPassword: ADMIN.password, pin: '123456' }).expect(200);
     const users = (await main.get('/api/users').expect(200)).body as UserSummary[];
     expect(users.find((user) => user.username === 'admin')?.hasPin).toBe(true);
+  });
+
+  it("keeps each account's language and appearance once chosen, even before it has its own password", async () => {
+    const { main, counter, clerk } = await storeWithClerk();
+    expect((await status(main)).session!.user.preferences).toBeNull();
+    await counter.post('/api/auth/sign-in', { username: 'clerk', password: 'first-pass-1' }).expect(200);
+    const chosen = { language: 'ru', theme: 'dark', accent: 'teal', density: 'compact', textSize: 'large', corners: 'rounded' };
+    await counter.put('/api/me/preferences', chosen).expect(200);
+    expect((await status(counter)).session!.user.preferences).toEqual(chosen);
+    // The Admin's own are untouched; anything unknown is refused.
+    expect((await status(main)).session!.user.preferences).toBeNull();
+    await counter.put('/api/me/preferences', { ...chosen, language: 'fr' }).expect(400);
+    await t.mainPc().put('/api/me/preferences', chosen).expect(401);
+    // A value that a later version no longer knows falls back to its default, keeping the rest.
+    t.db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify({ ...chosen, accent: 'gold', extra: 1 }), clerk.id);
+    expect((await status(counter)).session!.user.preferences).toEqual({ ...chosen, accent: 'blue' });
+    t.db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify({ theme: 'dark' }), clerk.id);
+    expect((await status(counter)).session!.user.preferences).toEqual({ ...DEFAULT_PREFERENCES, theme: 'dark' });
+    t.db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run('not json', clerk.id);
+    expect((await status(counter)).session!.user.preferences).toBeNull();
   });
 });
 

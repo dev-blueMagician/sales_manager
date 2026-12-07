@@ -34,15 +34,16 @@ Building started on 2026-11-27.
     then building the installer with it. Until then, the installer is built with the mock key, for trying only.
   - Left for the store: issuing keys for its PCs, and the tests on two real PCs (restarting the main PC, losing the
     network, moving to a new main PC).
-- 223 unit and API tests and 9 browser tests pass.
+- Phase 9, the client's changes after trying the app, was built on 2026-12-06 (section 3).
+- 238 unit and API tests and 10 browser tests pass (2026-12-06).
 - Still to do: the clerk trial of the sale screen (it needs the store), and checking the worked examples by hand with
   the client.
 - Next: the installation tests on the store's PCs, then Phase 8, the pilot.
 
 ## 1. Approach
 
-- The work is split into nine phases, 0 to 8. Each phase ends with something you can try on demo data, its tests
-  passing, and a commit.
+- The work is split into nine phases, 0 to 8, and a tenth, Phase 9, for the changes the client asked for after
+  trying the app. Each phase ends with something you can try on demo data, its tests passing, and a commit.
 - **Order.** The foundation and the licence come first, because everything depends on them. Next comes the data that
   sales need, then the sale screen, as early as possible so the clerk can try it. Consignment comes after that,
   then statistics, then packaging.
@@ -63,6 +64,7 @@ Building started on 2026-11-27.
 | 6 | Money and statistics | Expenses, dashboards, every report | 2 weeks |
 | 7 | Packaging and installation | Installer working on two real PCs | 1 week |
 | 8 | Pilot in the store | Live use, two weeks alongside the current method | 2 weeks |
+| 9 | Client changes of 2026-12-06 (done before the pilot) | E-shops as introducers with listed goods, purchases paid in several currencies, three languages and a choice of appearance, Navicat 16 | 1 week |
 | | **Total** | | **about 14–15 weeks** |
 
 ## 3. Phases in detail
@@ -191,6 +193,29 @@ years of generated data open within 3 seconds.
 - Fix bugs and adjust lists and settings.
 - Hand over: confirm that backups reach the second location, and that a restore works.
 
+### Phase 9: client changes of 2026-12-06 (1 week)
+
+The client's requests after trying the app (REQUIREMENTS.md section 18, "Client changes"):
+
+- **E-shops as introducers** (9.3): the customer pays the store, and the store owes each e-shop its commission per
+  order, paid later. A new ledger of what we owe each e-shop, payments to e-shops, and the reports, dashboard and
+  training copy changed to match. Orders entered the earlier way are kept and left alone.
+- **Goods on e-shops** (FR-E8, FR-E9): listing a product on an e-shop with its own price there, from the product
+  page or the new page of each e-shop's goods, which shows stock and the month's sales through it and elsewhere.
+- **Purchases paid in several currencies** (FR-P2, FR-P3): several payments on a purchase, from accounts in any
+  currency, and a supplier payment from an account in another currency than the purchases it pays.
+- **Languages and appearance** (NFR-9, NFR-11): Simplified Chinese and Russian translations of every screen text and
+  every server message, chosen by each user, and themes (light, dark, as Windows), accent colours, compact
+  spacing, large text and corner styles.
+- **Navicat 16** (FR-B6): the tables made without STRICT, so older SQLite can open the file, and a guide to using
+  Navicat safely (`docs/guides/navicat-guide.md`).
+- **Currency symbols**: symbols shared by several currencies are written in full ("HK$"), so a price in another
+  currency no longer reads as dollars.
+
+Done when: the tests reproduce an e-shop order paid on delivery with its commission owed and paid, a purchase paid
+from three accounts in two currencies, and a server error answered in each language; every screen text and server
+message has its Chinese and Russian (checked by the tests); and the browser test switches language and theme.
+
 ## 4. Milestones
 
 | Milestone | Week |
@@ -204,6 +229,7 @@ years of generated data open within 3 seconds.
 | M6 Statistics | 11.5 |
 | M7 Installer on two PCs | 12.5 |
 | M8 Live in the store | 14.5 |
+| M9 Client changes of 2026-12-06 | before M8 |
 
 ## 5. Risks
 

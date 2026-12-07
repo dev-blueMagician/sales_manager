@@ -5,7 +5,6 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   Col,
   DatePicker,
   Descriptions,
@@ -24,7 +23,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { formatRate, fromHome, toHome, type ProductDetail, type PurchaseDetail, type PurchaseListResponse, type PurchaseSummary, type VariantHit } from '@sm/shared';
+import { convertCurrency, formatRate, fromHome, toHome, type ProductDetail, type PurchaseDetail, type PurchaseListResponse, type PurchaseSummary, type VariantHit } from '@sm/shared';
 import { api } from '../../api';
 import { MoneyInput, RateInput } from '../../components/DecimalInput';
 import { PageHeader } from '../../components/PageHeader';
@@ -105,6 +104,15 @@ export function PurchasesPage() {
 
 // ---- A new purchase ----
 
+/** Money paid at once from one account, in its currency; `settles` is what it pays off when that isn't the purchase's. */
+interface PayLine {
+  key: string;
+  accountId: number | undefined;
+  amount: number | null;
+  settles: number | null;
+  reference: string;
+}
+
 interface Line {
   key: string;
   variantId: number;
@@ -133,10 +141,7 @@ export function NewPurchasePage() {
   const [extraCosts, setExtraCosts] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
-  const [paid, setPaid] = useState(false);
-  const [paidAccount, setPaidAccount] = useState<number>();
-  const [paidAmount, setPaidAmount] = useState<number | null>(null);
-  const [paidReference, setPaidReference] = useState('');
+  const [payments, setPayments] = useState<PayLine[]>([]);
   const [newProduct, setNewProduct] = useState(false);
 
   const supplier = suppliers.data?.find((item) => item.id === supplierId);
@@ -147,8 +152,34 @@ export function NewPurchasePage() {
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * (line.unitCost ?? 0), 0);
   const total = subtotal - (discount ?? 0) + (extraCosts ?? 0);
   const totalHome = currency && effectiveRate ? toHome(total, currency.decimals, effectiveRate, home.decimals) : null;
-  const payAccounts = (accounts.data ?? []).filter((account) => account.active && account.currencyCode === code);
-  const invalid = lines.some((line) => !line.quantity || line.unitCost === null || Number.isNaN(line.unitCost)) || [discount, extraCosts, paidAmount].some((value) => value !== null && Number.isNaN(value));
+  const payAccounts = (accounts.data ?? []).filter((account) => account.active);
+  const currencyOf = (accountId: number | undefined) => currencies.data?.find((item) => item.code === payAccounts.find((account) => account.id === accountId)?.currencyCode);
+  /** What a payment pays off, in the purchase's currency: itself, what was agreed, or its amount at the rates (null: no rate). */
+  const paysOff = (payment: PayLine): number | null => {
+    const from = currencyOf(payment.accountId);
+    if (!from || payment.amount === null || Number.isNaN(payment.amount)) return null;
+    if (from.code === code) return payment.amount;
+    if (payment.settles !== null && !Number.isNaN(payment.settles)) return payment.settles;
+    const purchaseRate = isHome ? currency?.rate : effectiveRate;
+    if (!currency || !from.rate || !purchaseRate) return null;
+    return convertCurrency(payment.amount, { decimals: from.decimals, rate: from.rate }, { decimals: currency.decimals, rate: purchaseRate });
+  };
+  const paidNow = payments.reduce((sum, payment) => sum + (paysOff(payment) ?? 0), 0);
+  const unconverted = payments.some((payment) => payment.accountId !== undefined && payment.amount !== null && paysOff(payment) === null);
+  const invalid =
+    lines.some((line) => !line.quantity || line.unitCost === null || Number.isNaN(line.unitCost)) ||
+    [discount, extraCosts].some((value) => value !== null && Number.isNaN(value)) ||
+    payments.some((payment) => payment.accountId === undefined || !payment.amount || Number.isNaN(payment.amount) || (payment.settles !== null && Number.isNaN(payment.settles))) ||
+    unconverted;
+
+  /** A payment of what is still owed, from the usual account: the bank in the purchase's currency, else any in it. */
+  const addPayment = () => {
+    const usual =
+      payAccounts.find((account) => account.kind === 'bank' && account.currencyCode === code) ?? payAccounts.find((account) => account.currencyCode === code) ?? payAccounts[0];
+    const left = total - paidNow;
+    setPayments((all) => [...all, { key: `pay-${Date.now()}-${all.length}`, accountId: usual?.id, amount: usual?.currencyCode === code && left > 0 ? left : null, settles: null, reference: '' }]);
+  };
+  const updatePayment = (key: string, change: Partial<PayLine>) => setPayments((all) => all.map((payment) => (payment.key === key ? { ...payment, ...change } : payment)));
 
   /** A suggested cost in the purchase's currency: the item's cost now, converted. */
   const suggestCost = (homeCost: number | undefined): number | null => {
@@ -177,7 +208,12 @@ export function NewPurchasePage() {
           extraCosts: extraCosts ?? 0,
           note: note || null,
           lines: lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity, unitCost: line.unitCost })),
-          paidNow: paid && paidAccount && paidAmount ? { accountId: paidAccount, amount: paidAmount, reference: paidReference || null } : null,
+          payments: payments.map((payment) => ({
+            accountId: payment.accountId,
+            amount: payment.amount,
+            settles: currencyOf(payment.accountId)?.code !== code ? payment.settles : null,
+            reference: payment.reference || null,
+          })),
         });
         navigate(`/purchases/${created.id}`, { replace: true });
       },
@@ -222,7 +258,7 @@ export function NewPurchasePage() {
                 onChange={(value: string) => {
                   setCurrencyCode(value);
                   setRate(null);
-                  setPaidAccount(undefined);
+                  setPayments((all) => all.map((payment) => ({ ...payment, settles: null })));
                 }}
                 options={(currencies.data ?? []).filter((c) => c.active).map((c) => ({ value: c.code, label: c.code }))}
               />
@@ -294,28 +330,55 @@ export function NewPurchasePage() {
             </Card>
           </Col>
           <Col xs={24} md={12}>
-            <Card title={t('purchases.payment')}>
+            <Card
+              title={t('purchases.payment')}
+              extra={
+                <Button icon={<PlusOutlined />} onClick={addPayment}>
+                  {t('purchases.addPayment')}
+                </Button>
+              }
+            >
               <Space direction="vertical" style={{ width: '100%' }}>
-                <Checkbox
-                  checked={paid}
-                  onChange={(event) => {
-                    setPaid(event.target.checked);
-                    if (event.target.checked && paidAmount === null) setPaidAmount(total);
-                  }}
-                >
-                  {t('purchases.paidNow')}
-                </Checkbox>
-                {paid && (
-                  <>
-                    <Select style={{ width: '100%' }} placeholder={t('purchases.paidFrom')} value={paidAccount} onChange={setPaidAccount} options={payAccounts.map((account) => ({ value: account.id, label: account.name }))} aria-label={t('purchases.paidFrom')} />
-                    {payAccounts.length === 0 && <Alert type="warning" showIcon message={t('purchases.noAccount', { code })} />}
-                    <Space wrap>
-                      <MoneyInput currency={currency} value={paidAmount} onChange={setPaidAmount} style={{ width: 170 }} aria-label={t('purchases.paidAmount')} />
-                      <Input placeholder={t('purchases.reference')} value={paidReference} maxLength={60} onChange={(event) => setPaidReference(event.target.value)} style={{ width: 200 }} />
+                {payments.length === 0 && <Typography.Text type="secondary">{t('purchases.onCredit')}</Typography.Text>}
+                {payments.length > 0 && <Typography.Text type="secondary">{t('purchases.paymentsHelp')}</Typography.Text>}
+                {payments.map((payment, index) => {
+                  const from = currencyOf(payment.accountId);
+                  const foreign = from !== undefined && from.code !== code;
+                  const atRates = foreign ? paysOff({ ...payment, settles: null }) : null;
+                  return (
+                    <Space key={payment.key} wrap align="start" style={{ borderTop: index ? '1px dashed var(--sm-border)' : undefined, paddingTop: index ? 8 : 0 }}>
+                      <Select
+                        style={{ width: 200 }}
+                        placeholder={t('purchases.paidFrom')}
+                        value={payment.accountId}
+                        onChange={(accountId: number) => updatePayment(payment.key, { accountId, settles: null })}
+                        options={payAccounts.map((account) => ({ value: account.id, label: `${account.name} · ${account.currencyCode}` }))}
+                        aria-label={`${t('purchases.paidFrom')} ${index + 1}`}
+                      />
+                      <MoneyInput currency={from} value={payment.amount} onChange={(amount) => updatePayment(payment.key, { amount })} style={{ width: 150 }} aria-label={`${t('purchases.paidAmount')} ${index + 1}`} />
+                      {foreign && (
+                        <MoneyInput
+                          currency={currency}
+                          value={payment.settles}
+                          onChange={(settles) => updatePayment(payment.key, { settles })}
+                          style={{ width: 190 }}
+                          addonBefore={t('purchases.paysOff')}
+                          placeholder={atRates !== null ? formatIn(atRates, code) : t('purchases.noRateFor', { code: from!.code })}
+                          aria-label={`${t('purchases.paysOff')} ${index + 1}`}
+                        />
+                      )}
+                      <Input placeholder={t('purchases.reference')} value={payment.reference} maxLength={60} onChange={(event) => updatePayment(payment.key, { reference: event.target.value })} style={{ width: 140 }} />
+                      <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={t('common.remove')} onClick={() => setPayments((all) => all.filter((item) => item.key !== payment.key))} />
                     </Space>
-                  </>
+                  );
+                })}
+                {unconverted && <Alert type="warning" showIcon message={t('purchases.needPaysOff')} />}
+                {payments.length > 0 && (
+                  <Space size="large" wrap>
+                    <Statistic title={t('purchases.paidTotal')} value={formatIn(paidNow, code)} />
+                    <Statistic title={total - paidNow >= 0 ? t('purchases.stillOwed') : t('purchases.overpaid')} value={formatIn(Math.abs(total - paidNow), code)} />
+                  </Space>
                 )}
-                {!paid && <Typography.Text type="secondary">{t('purchases.onCredit')}</Typography.Text>}
               </Space>
             </Card>
           </Col>
@@ -417,7 +480,7 @@ export function PurchasePage() {
             {data.extraCosts > 0 && <Statistic title={t('purchases.extraCosts')} value={inCur(data.extraCosts)} />}
             <Statistic title={t('purchases.total')} value={inCur(data.total)} />
             {data.currencyCode !== home.code && <Statistic title={t('purchases.totalHome')} value={money(data.totalHome)} />}
-            <Statistic title={t('purchases.open')} value={inCur(data.open)} valueStyle={data.open > 0 ? { color: '#d4380d' } : undefined} />
+            <Statistic title={t('purchases.open')} value={inCur(data.open)} valueStyle={data.open > 0 ? { color: 'var(--sm-error)' } : undefined} />
           </Space>
         </Card>
         <Card title={t('payments.allocations')}>

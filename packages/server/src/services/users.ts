@@ -1,5 +1,5 @@
 /** Accounts, sign-in lockout (FR-A2, FR-A5). */
-import type { Role, SessionUser, UserSummary } from '@sm/shared';
+import { readPreferences, type Preferences, type Role, type SessionUser, type UserSummary } from '@sm/shared';
 import { isoUtc, type Clock } from '../clock';
 import type { Db } from '../db/database';
 import { ApiError, conflict } from '../errors';
@@ -18,6 +18,8 @@ export interface UserRow {
   locked_until: number;
   created_at: string;
   created_by: number | null;
+  /** JSON: their language and appearance. */
+  preferences: string;
 }
 
 export const LOCKOUT = {
@@ -49,7 +51,22 @@ export function countActiveAdmins(db: Db): number {
 }
 
 export function toSessionUser(row: UserRow): SessionUser {
-  return { id: row.id, username: row.username, displayName: row.display_name, role: row.role };
+  return { id: row.id, username: row.username, displayName: row.display_name, role: row.role, preferences: preferencesOf(row) };
+}
+
+function preferencesOf(row: UserRow): Preferences | null {
+  let stored: unknown;
+  try {
+    stored = JSON.parse(row.preferences ?? '{}');
+  } catch {
+    return null;
+  }
+  return typeof stored === 'object' && stored !== null && Object.keys(stored).length > 0 ? readPreferences(stored) : null;
+}
+
+/** Saves a user's language and appearance. */
+export function setPreferences(db: Db, userId: number, preferences: Preferences): void {
+  db.prepare('UPDATE users SET preferences = ? WHERE id = ?').run(JSON.stringify(preferences), userId);
 }
 
 export function toUserSummary(row: UserRow): UserSummary {

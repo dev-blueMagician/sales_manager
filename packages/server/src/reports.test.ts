@@ -28,6 +28,7 @@ const DAY = '2026-11-27';
 let ids: {
   cash: number;
   visa: number;
+  transfer: number;
   cashUsd: number;
   cashEur: number;
   bank: number;
@@ -79,6 +80,7 @@ beforeEach(async () => {
   ids = {
     cash: methods.find((m) => m.type === 'cash')!.id,
     visa: methods.find((m) => m.name === 'Visa')!.id,
+    transfer: methods.find((m) => m.name === 'Bank transfer')!.id,
     cashUsd: list.find((a) => a.name === 'Cash USD')!.id,
     cashEur: list.find((a) => a.name === 'Cash EUR')!.id,
     bank: list.find((a) => a.name === 'Bank account')!.id,
@@ -121,14 +123,21 @@ async function trade() {
   await main.post('/api/consignment-receipts', { consignorId: ids.saran, date: DAY, lines: [{ variantId: variant(ids.silk), quantity: 2, rule: { kind: 'consignor_percent', value: 6_000 } }] }).expect(201);
 
   // A: two dresses in M, 10% off the sale, by Visa. B: a consigned silk dress, cash. C: a scarf delivered, paid on
-  // delivery with a 5.00 fee; the courier costs 4.00. D: an e-shop order of a dress in S.
+  // delivery with a 5.00 fee; the courier costs 4.00. D: an e-shop order of a dress in S, paid to us in advance by bank
+  // transfer; we pay ShopMN its 10.00 commission: 5.00, and 5.00 it lets us off.
   const a = await sell({ lines: [{ variantId: variant(ids.dress, 1), quantity: 2 }], saleDiscount: { kind: 'percent', value: 1_000 }, payments: [{ methodId: ids.visa, currencyCode: 'USD', amount: 18_000 }] });
   await sell({ lines: [{ variantId: variant(ids.silk), quantity: 1 }], payments: [cash(20_000)] });
   const c = await sell({ channel: 'delivery', delivery: { address: 'Street 1', phone: '99', courierId: ids.courier, fee: 500, courierCost: 400 }, lines: [{ variantId: variant(ids.scarf), quantity: 1 }] });
   await main.patch(`/api/deliveries/${c.delivery!.id}`, { status: 'delivered' }).expect(200);
   await main.post('/api/courier-handovers', { courierId: ids.courier, cashAmount: 3_000 }).expect(201);
-  await sell({ channel: 'eshop', eshop: { eshopId: ids.shop, orderNo: 'MN-1' }, delivery: { address: 'Street 2', phone: '98' }, lines: [{ variantId: variant(ids.dress, 0), quantity: 1 }] });
-  await main.post('/api/eshop-settlements', { eshopId: ids.shop, date: DAY, accountId: ids.bank, amount: 8_500, difference: 500, differenceReason: 'Bank charges' }).expect(201);
+  await sell({
+    channel: 'eshop',
+    eshop: { eshopId: ids.shop, orderNo: 'MN-1' },
+    delivery: { address: 'Street 2', phone: '98' },
+    lines: [{ variantId: variant(ids.dress, 0), quantity: 1 }],
+    payments: [{ methodId: ids.transfer, currencyCode: 'USD', amount: 10_000 }],
+  });
+  await main.post('/api/eshop-payments', { eshopId: ids.shop, date: DAY, accountId: ids.bank, amount: 500, difference: 500, differenceReason: 'Discount' }).expect(201);
   // One dress from A comes back, refunded in cash.
   await main.post('/api/returns', { saleId: a.id, reasonId: 1, lines: [{ saleLineId: a.lines[0]!.id, variantId: variant(ids.dress, 1), quantity: 1, condition: 'resell' }], refunds: [cash(9_000)] }).expect(201);
 
@@ -227,18 +236,18 @@ describe('reports agree with the ledgers (section 11)', () => {
       netSales: 41_500,
       // 2 dresses 80.00, Saran's 120.00, the scarf 10.00, the e-shop dress 40.00, less the dress back at 40.00.
       cogs: 21_000,
-      // ShopMN's 10% of 100.00, and the 5.00 bank charges written off.
-      eshopFees: 1_500,
+      // ShopMN's 10% of 100.00, less the 5.00 it let us off.
+      eshopFees: 500,
       merchantFees: 360,
       // The courier cost 4.00; the customer paid 5.00 for delivery.
       deliveryNet: -100,
-      grossProfit: 41_500 - 21_000 - 1_500 - 360 + 100,
+      grossProfit: 41_500 - 21_000 - 500 - 360 + 100,
       // Rent 50.00, and €10.00 of bags at 1.10.
       expenses: 6_100,
       // The scarf written off at 10.00, and the dress counted missing at 40.00.
       stockLosses: 5_000,
       cashDifferences: 100,
-      netProfit: 41_500 - 21_000 - 1_500 - 360 + 100 - 6_100 - 5_000 - 100,
+      netProfit: 41_500 - 21_000 - 500 - 360 + 100 - 6_100 - 5_000 - 100,
       consignedSales: 20_000,
       consignedShare: 8_000,
     });
@@ -272,7 +281,7 @@ describe('reports agree with the ledgers (section 11)', () => {
     expect(lines.cash).toBe(usdAccounts.find((a) => a.kind === 'cash')!.balance + Math.round((eur * 11) / 10));
     expect(lines.otherAccounts).toBe(usdAccounts.filter((a) => a.kind !== 'cash').reduce((sum, a) => sum + a.balance, 0));
     expect(lines.stock).toBe(one<{ n: number }>('SELECT sum(value) AS n FROM stock_values').n);
-    expect(lines.eshopsOwe).toBe(0);
+    expect(lines.eshopsOwed).toBe(0);
     expect(lines.courierCash).toBe(0);
     expect(lines.suppliersOwed).toBe(50_000 - 20_000);
     expect(lines.consignorsOwed).toBe(0);
@@ -306,7 +315,7 @@ describe('reports agree with the ledgers (section 11)', () => {
     expect(suppliers.find((row) => row.supplier === 'Textile Co')).toMatchObject({ purchases: 50_000, owed: 30_000, qty: 3 });
     expect(section(await report('couriers'), 'couriers').rows).toEqual([expect.objectContaining({ courier: 'Bold', deliveries: 1, delivered: 1, feesPaid: 400, codCollected: 3_000, held: 0 })]);
     expect(section(await report('eshops'), 'eshops').rows).toEqual([
-      { eshop: 'ShopMN', orders: 1, items: 1, returnedItems: 0, net: 10_000, commission: 1_000, settled: 9_000, owed: 0 },
+      { eshop: 'ShopMN', orders: 1, items: 1, returnedItems: 0, net: 10_000, commission: 1_000, paid: 1_000, owed: 0 },
     ]);
     expect(section(await report('consignors'), 'consignors').rows).toEqual([{ consignor: 'Saran', qty: 1, net: 20_000, theirShare: 12_000, paid: 12_000, owed: 0, unsold: 1, ourShare: 8_000 }]);
     const customers = await report('customers');

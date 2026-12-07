@@ -1,7 +1,8 @@
 /**
  * Phase 5 through the API: consignment in (receipts, sales, payouts, returns before and after a payout, giving goods
- * back, damaged goods, statements, ageing) and e-shops (orders with their commission, returns, failed deliveries,
- * settlements and statements). The worked examples are the ones in REQUIREMENTS.md, FR-N1 and FR-E4.
+ * back, damaged goods, statements, ageing) and e-shops (orders paid to the store, with the commission we owe; returns,
+ * exchanges, failed deliveries, payments to e-shops and statements; goods listed on e-shops at their own prices). The
+ * worked examples are the ones in REQUIREMENTS.md, FR-N1 and FR-E4.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -14,11 +15,14 @@ import type {
   DamageReport,
   EshopAccount,
   EshopBalance,
+  EshopListings,
   EshopStatement,
   Location,
   MoneyAccountSummary,
   PaymentMethodSummary,
+  PriceChange,
   ProductDetail,
+  ProductListing,
   SaleDetail,
   VariantHit,
 } from '@sm/shared';
@@ -88,8 +92,9 @@ afterEach(() => {
 });
 
 /**
- * Stock equals the ledger; each sale's money adds up (an e-shop order is paid to the e-shop, which owes us the rest
- * after its commission and fee); each standing payout paid exactly the entries it names, each entry paid at most once.
+ * Stock equals the ledger; each sale's money adds up, e-shop orders too (the customer pays us), and each e-shop order
+ * owes its e-shop its commission and fee; each standing payout paid exactly the entries it names, each entry paid at
+ * most once.
  */
 function checkInvariants() {
   expect(t.db.prepare('SELECT variant_id, location_id, sum(quantity) AS q FROM stock_movements GROUP BY 1, 2 HAVING q <> 0 ORDER BY 1, 2').all()).toEqual(
@@ -97,19 +102,18 @@ function checkInvariants() {
   );
   const sales = t.db
     .prepare(
-      `SELECT s.number, s.channel, s.total, s.cod_amount, s.eshop_commission, s.eshop_order_fee, s.eshop_due,
-         (SELECT ifnull(sum(home_amount), 0) FROM sale_payments p WHERE p.sale_id = s.id AND p.kind IN ('payment', 'change', 'exchange')) AS paid
+      `SELECT s.number, s.channel, s.total, s.cod_amount, s.eshop_commission, s.eshop_order_fee,
+         (SELECT ifnull(sum(home_amount), 0) FROM sale_payments p WHERE p.sale_id = s.id AND p.kind IN ('payment', 'change', 'exchange')) AS paid,
+         (SELECT sum(amount) FROM eshop_commission_entries e WHERE e.sale_id = s.id AND e.kind = 'order') AS owed
        FROM sales s WHERE s.status = 'completed'`,
     )
-    .all() as Array<{ number: string; channel: string; total: number; cod_amount: number; eshop_commission: number; eshop_order_fee: number; eshop_due: number; paid: number }>;
+    .all() as Array<{ number: string; channel: string; total: number; cod_amount: number; eshop_commission: number; eshop_order_fee: number; paid: number; owed: number | null }>;
   for (const sale of sales) {
-    if (sale.channel === 'eshop') {
-      expect(sale.paid + sale.cod_amount).toBe(0);
-      expect(sale.eshop_due + sale.eshop_commission + sale.eshop_order_fee).toBe(sale.total);
-    } else {
-      expect(sale.paid + sale.cod_amount).toBe(sale.total);
-    }
+    expect(sale.paid + sale.cod_amount).toBe(sale.total);
+    if (sale.channel === 'eshop') expect(sale.owed ?? 0).toBe(sale.eshop_commission + sale.eshop_order_fee);
   }
+  // Nothing is written to the ledgers from before e-shops became introducers.
+  expect(t.db.prepare('SELECT count(*) AS n FROM eshop_entries').get()).toEqual({ n: 0 });
   const payouts = t.db
     .prepare(
       `SELECT p.number, p.amount, (SELECT sum(e.amount) FROM consignor_payout_lines l JOIN consignor_entries e ON e.id = l.entry_id WHERE l.payout_id = p.id) AS lines
@@ -380,6 +384,7 @@ describe('e-shop orders (FR-E2 to FR-E5)', () => {
   let dress: ProductDetail;
   let shirt: ProductDetail;
   let belt: ProductDetail;
+  let visa: number;
   const delivery = { address: 'Peace Avenue 1', phone: '9900 1122' };
 
   beforeEach(async () => {
@@ -389,6 +394,7 @@ describe('e-shop orders (FR-E2 to FR-E5)', () => {
     dress = await product({ title: 'Evening dress', sellingPrice: 100_000, costPrice: 40_000 });
     shirt = await product({ title: 'Shirt', sellingPrice: 50_000, costPrice: 20_000 });
     belt = await product({ title: 'Belt', sellingPrice: 20_000, costPrice: 5_000, categoryId: belts });
+    visa = (await get<PaymentMethodSummary[]>(main, '/api/payment-methods')).find((m) => m.name === 'Visa')!.id;
     await main.put(`/api/products/${shirt.id}/commissions`, { rules: [{ eshopId: shop, rule: { kind: 'fixed', value: 5_000 } }] }).expect(200);
     await main.put(`/api/eshops/${shop}/category-commissions`, { rules: [{ categoryId: accessories, rule: { kind: 'percent', value: 1_000 } }] }).expect(200);
     await main
@@ -404,98 +410,102 @@ describe('e-shop orders (FR-E2 to FR-E5)', () => {
     sell({ channel: 'eshop', eshop: { eshopId: shop, orderNo: 'MN-1001' }, delivery: { ...delivery, fee: 6_000 }, lines, ...extra }, browser);
   const eshopAccount = () => get<EshopAccount>(main, `/api/eshops/${shop}/account`);
 
-  it('takes 8% of the dress and 50.00 for the shirt, so the e-shop owes 1,430.00: the worked example', async () => {
+  it('is paid to us like a delivery, and we owe the e-shop 8% of the dress and 50.00 for the shirt: the worked example', async () => {
     const sold = await order([{ variantId: variant(dress), quantity: 1 }, { variantId: variant(shirt), quantity: 1 }]);
-    expect(sold).toMatchObject({ channel: 'eshop', eshopName: 'ShopMN', eshopOrderNo: 'MN-1001', total: 156_000, paid: 0, cod: 0, eshopCommission: 13_000, eshopOrderFee: 0, eshopDue: 143_000 });
+    expect(sold).toMatchObject({ channel: 'eshop', eshopName: 'ShopMN', eshopOrderNo: 'MN-1001', total: 156_000, paid: 0, cod: 156_000, eshopCommission: 13_000, eshopOrderFee: 0 });
+    expect(sold).not.toHaveProperty('eshopDue');
     expect(sold.lines.map((line) => [line.title, line.commission, line.commissionRule])).toEqual([
       ['Evening dress', 8_000, { kind: 'percent', value: 800, source: 'eshop' }],
       ['Shirt', 5_000, { kind: 'fixed', value: 5_000, source: 'product' }],
     ]);
-    expect(sold.delivery).toMatchObject({ cod: 0, eshopName: 'ShopMN', eshopOrderNo: 'MN-1001' });
-    // The parent category's rule beats the e-shop's default.
-    const belted = await order([{ variantId: variant(belt), quantity: 1 }], { eshop: { eshopId: shop, orderNo: 'MN-1002' }, delivery: { ...delivery, fee: 0 } });
+    // The courier collects the money on delivery, as for any delivery.
+    expect(sold.delivery).toMatchObject({ cod: 156_000, eshopName: 'ShopMN', eshopOrderNo: 'MN-1001' });
+    // The parent category's rule beats the e-shop's default; paid in advance by card, nothing is collected.
+    const belted = await order([{ variantId: variant(belt), quantity: 1 }], {
+      eshop: { eshopId: shop, orderNo: 'MN-1002' },
+      delivery: { ...delivery, fee: 0 },
+      payments: [{ methodId: visa, currencyCode: 'USD', amount: 20_000 }],
+    });
+    expect(belted).toMatchObject({ paid: 20_000, cod: 0 });
     expect(belted.lines[0]).toMatchObject({ commission: 2_000, commissionRule: { kind: 'percent', value: 1_000, source: 'category' } });
     const owed = await eshopAccount();
-    expect(owed.balance).toMatchObject({ owed: 143_000 + 18_000, openOrders: 2, oldestOpenDate: '2026-11-27' });
-    expect(owed.openOrders.map((o) => [o.orderNo, o.due, o.left])).toEqual([
-      ['MN-1001', 143_000, 143_000],
-      ['MN-1002', 18_000, 18_000],
+    expect(owed.balance).toMatchObject({ owed: 13_000 + 2_000, openOrders: 2, oldestOpenDate: '2026-11-27' });
+    expect(owed.openOrders.map((o) => [o.orderNo, o.owed, o.left])).toEqual([
+      ['MN-1001', 13_000, 13_000],
+      ['MN-1002', 2_000, 2_000],
     ]);
-    // Delivering it collects nothing: the e-shop took the money.
-    await main.patch(`/api/deliveries/${sold.delivery!.id}`, { status: 'delivered', courierId: (await main.post('/api/couriers', { name: 'Bold', kind: 'staff' }).expect(201)).body.id }).expect(200);
-    expect((await get<SaleDetail>(main, `/api/sales/${sold.id}`)).payments).toEqual([]);
 
-    // The clerk enters orders too, but sees no commission.
+    // The clerk enters orders too, but sees no commission; the e-shop's order number may be left out.
     const clerk = await setUpClerk(t, main);
-    const byClerk = await order([{ variantId: variant(dress), quantity: 1 }], { eshop: { eshopId: shop, orderNo: 'MN-1003' } }, clerk);
+    const byClerk = await order([{ variantId: variant(dress), quantity: 1 }], { eshop: { eshopId: shop } }, clerk);
     const seen = await get<SaleDetail>(clerk, `/api/sales/${byClerk.id}`);
+    expect(seen).toMatchObject({ eshopName: 'ShopMN', eshopOrderNo: null });
     expect(seen).not.toHaveProperty('eshopCommission');
     expect(seen.lines[0]).not.toHaveProperty('commission');
-    // An e-shop order takes no payment, and needs its e-shop.
-    await main.post('/api/sales', { heightCm: 165, weightKg: 55, channel: 'eshop', eshop: { eshopId: shop, orderNo: 'X' }, delivery, lines: [{ variantId: variant(dress), quantity: 1 }], payments: [cash(100_000)] }).expect(400);
+    // An e-shop order needs its e-shop.
     await main.post('/api/sales', { heightCm: 165, weightKg: 55, channel: 'eshop', delivery, lines: [{ variantId: variant(dress), quantity: 1 }] }).expect(400);
   });
 
-  it('settles orders oldest first, writes off bank charges, and takes back what comes back', async () => {
-    const first = await order([{ variantId: variant(dress), quantity: 1 }, { variantId: variant(shirt), quantity: 1 }]);
+  it('pays e-shops oldest order first, writes off a difference, and owes less for goods brought back or exchanged', async () => {
+    // The first order is paid in advance (into the drawer, so that it can be refunded); the second on delivery.
+    const first = await order([{ variantId: variant(dress), quantity: 1 }, { variantId: variant(shirt), quantity: 1 }], { payments: [cash(156_000)] });
     const second = await order([{ variantId: variant(belt), quantity: 1 }], { eshop: { eshopId: shop, orderNo: 'MN-1002' }, delivery: { ...delivery, fee: 0 } });
     const courier = (await main.post('/api/couriers', { name: 'Bold', kind: 'staff' }).expect(201)).body.id;
     for (const sale of [first, second]) await main.patch(`/api/deliveries/${sale.delivery!.id}`, { status: 'delivered', courierId: courier }).expect(200);
 
-    // ShopMN pays 1,420.00 for the first order: 10.00 went in bank charges, which need a reason.
+    // We pay ShopMN 120.00 for the first order's 130.00: it gave 10.00 off, which needs a reason.
     await nextDay();
-    await main.post('/api/eshop-settlements', { eshopId: shop, date: '2026-11-28', accountId: ids.bank, amount: 142_000, difference: 1_000 }).expect(400);
-    await main.post('/api/eshop-settlements', { eshopId: shop, date: '2026-11-28', amount: 142_000 }).expect(400);
-    const settled = await main
-      .post('/api/eshop-settlements', { eshopId: shop, date: '2026-11-28', accountId: ids.bank, amount: 142_000, difference: 1_000, differenceReason: 'Bank charges', reference: 'Payout 11/27' })
+    await main.post('/api/eshop-payments', { eshopId: shop, date: '2026-11-28', accountId: ids.bank, amount: 12_000, difference: 1_000 }).expect(400);
+    await main.post('/api/eshop-payments', { eshopId: shop, date: '2026-11-28', amount: 12_000 }).expect(400);
+    const paid = await main
+      .post('/api/eshop-payments', { eshopId: shop, date: '2026-11-28', accountId: ids.bank, amount: 12_000, difference: 1_000, differenceReason: 'Discount', reference: 'November' })
       .expect(201);
-    expect(await balance(ids.bank)).toBe(142_000);
+    expect(await balance(ids.bank)).toBe(-12_000);
     let owed = await eshopAccount();
-    expect(owed.balance.owed).toBe(18_000);
-    expect(owed.openOrders.map((o) => [o.orderNo, o.left])).toEqual([['MN-1002', 18_000]]);
-    expect(owed.settlements[0]).toMatchObject({ number: 'ES-2026-000001', amount: 142_000, homeAmount: 142_000, difference: 1_000, differenceReason: 'Bank charges' });
+    expect(owed.balance.owed).toBe(2_000);
+    expect(owed.openOrders.map((o) => [o.orderNo, o.left])).toEqual([['MN-1002', 2_000]]);
+    expect(owed.payments[0]).toMatchObject({ number: 'EP-2026-000001', amount: 12_000, homeAmount: 12_000, difference: 1_000, differenceReason: 'Discount' });
 
-    // The shirt comes back: ShopMN refunds its customer, and no longer owes 500.00 less its 50.00 commission.
-    const back = await main
-      .post('/api/returns', { saleId: first.id, reasonId: 1, lines: [{ saleLineId: first.lines[1]!.id, variantId: variant(shirt), quantity: 1, condition: 'resell' }] })
-      .expect(201);
-    expect(back.status).toBe(201);
-    owed = await eshopAccount();
-    expect(owed.balance.owed).toBe(18_000 - 45_000);
-    expect(owed.openOrders).toEqual([]);
-    // No money is paid back at the counter for an e-shop order, and it isn't exchanged here.
+    // The shirt comes back: we refund the customer, and no longer owe its 50.00 commission, already paid.
     await main
-      .post('/api/returns', { saleId: first.id, reasonId: 1, lines: [{ saleLineId: first.lines[0]!.id, variantId: variant(dress), quantity: 1, condition: 'resell' }], refunds: [cash(100_000)] })
-      .expect(400);
+      .post('/api/returns', { saleId: first.id, reasonId: 1, lines: [{ saleLineId: first.lines[1]!.id, variantId: variant(shirt), quantity: 1, condition: 'resell' }], refunds: [cash(50_000)] })
+      .expect(201);
+    owed = await eshopAccount();
+    expect(owed.balance.owed).toBe(2_000 - 5_000);
+    expect(owed.openOrders).toEqual([]);
+    // The dress is exchanged for another in the store: its 80.00 commission isn't owed either.
     await main
       .post('/api/exchanges', {
         return: { saleId: first.id, reasonId: 1, lines: [{ saleLineId: first.lines[0]!.id, variantId: variant(dress), quantity: 1, condition: 'resell' }] },
-        sale: { heightCm: 165, weightKg: 55, lines: [{ variantId: variant(shirt), quantity: 1 }] },
+        sale: { heightCm: 165, weightKg: 55, lines: [{ variantId: variant(dress), quantity: 1 }] },
       })
-      .expect(409);
+      .expect(201);
+    owed = await eshopAccount();
+    expect(owed.balance.owed).toBe(-3_000 - 8_000);
 
     // The statement for the period.
     const statement = await get<EshopStatement>(main, `/api/eshops/${shop}/statement`);
     expect(statement.rows.map((row) => [row.kind, row.increase, row.decrease, row.balance])).toEqual([
-      ['order', 143_000, 0, 143_000],
-      ['order', 18_000, 0, 161_000],
-      ['settlement', 0, 142_000, 19_000],
-      ['difference', 0, 1_000, 18_000],
-      ['return', 0, 45_000, -27_000],
+      ['order', 13_000, 0, 13_000],
+      ['order', 2_000, 0, 15_000],
+      ['payment', 0, 12_000, 3_000],
+      ['difference', 0, 1_000, 2_000],
+      ['return', 0, 5_000, -3_000],
+      ['return', 0, 8_000, -11_000],
     ]);
-    expect(statement.totals).toEqual({ orders: 176_000, returns: 45_000, commission: 15_000, fees: 0, settled: 143_000 });
+    expect(statement.totals).toEqual({ orders: 176_000, commission: 15_000, returned: 13_000, kept: 0, paid: 13_000 });
     const balances = await get<EshopBalance[]>(main, '/api/eshop-balances');
-    expect(balances.find((b) => b.eshopId === shop)).toMatchObject({ owed: -27_000, openOrders: 0, lastSettlementDate: '2026-11-28' });
+    expect(balances.find((b) => b.eshopId === shop)).toMatchObject({ owed: -11_000, openOrders: 0, lastPaymentDate: '2026-11-28' });
 
-    // A settlement entered by mistake is reversed: the orders are owed again.
-    await main.post(`/api/eshop-settlements/${settled.body.id}/reverse`, { reason: 'Wrong e-shop' }).expect(200);
+    // A payment entered by mistake is reversed: the money comes back, and the commission is owed again.
+    await main.post(`/api/eshop-payments/${paid.body.id}/reverse`, { reason: 'Wrong e-shop' }).expect(200);
     owed = await eshopAccount();
-    expect(owed.balance.owed).toBe(-27_000 + 143_000);
-    expect(owed.openOrders.map((o) => [o.orderNo, o.due, o.left])).toEqual([
-      ['MN-1001', 98_000, 98_000],
-      ['MN-1002', 18_000, 18_000],
-    ]);
+    expect(owed.balance.owed).toBe(-11_000 + 13_000);
+    expect(owed.openOrders.map((o) => [o.orderNo, o.owed, o.left])).toEqual([['MN-1002', 2_000, 2_000]]);
     expect(await balance(ids.bank)).toBe(0);
+    // The clerk can't pay e-shops.
+    const clerk = await setUpClerk(t, main);
+    await clerk.post('/api/eshop-payments', { eshopId: shop, date: '2026-11-28', accountId: ids.bank, amount: 2_000 }).expect(403);
   });
 
   it('keeps its fee and part of its commission when a delivery fails, and nothing when an order is voided', async () => {
@@ -505,20 +515,81 @@ describe('e-shop orders (FR-E2 to FR-E5)', () => {
         .expect(201)
     ).body.id;
     const failed = await sell({ channel: 'eshop', eshop: { eshopId: market, orderNo: 'M-1' }, delivery: { ...delivery, fee: 6_000 }, lines: [{ variantId: variant(dress), quantity: 1 }] });
-    // 10% of 1,000.00 and of the 60.00 delivery fee, and 1.00 per order: it owes 1,060.00 - 106.00 - 1.00.
-    expect(failed).toMatchObject({ eshopCommission: 10_600, eshopOrderFee: 100, eshopDue: 95_300 });
+    // 10% of 1,000.00 and of the 60.00 delivery fee, and 1.00 per order: we owe Market 107.00.
+    expect(failed).toMatchObject({ eshopCommission: 10_600, eshopOrderFee: 100, cod: 106_000 });
     await main.patch(`/api/deliveries/${failed.delivery!.id}`, { status: 'failed', reason: 'Refused' }).expect(200);
-    // Market keeps its 1.00 fee and half its 100.00 commission on the dress: we owe it 51.00.
+    // Market keeps its 1.00 fee and half its 100.00 commission on the dress: we still owe it 51.00.
     let owed = await get<EshopAccount>(main, `/api/eshops/${market}/account`);
-    expect(owed.balance.owed).toBe(-5_100);
+    expect(owed.balance.owed).toBe(5_100);
     const voided = await sell({ channel: 'eshop', eshop: { eshopId: market, orderNo: 'M-2' }, delivery, lines: [{ variantId: variant(shirt), quantity: 1 }] });
     await main.post(`/api/sales/${voided.id}/void`, { reason: 'Typed twice' }).expect(200);
     owed = await get<EshopAccount>(main, `/api/eshops/${market}/account`);
-    expect(owed.balance.owed).toBe(-5_100);
+    expect(owed.balance.owed).toBe(5_100);
     const statement = await get<EshopStatement>(main, `/api/eshops/${market}/statement`);
-    expect(statement.totals).toMatchObject({ fees: 5_000 });
+    expect(statement.totals).toMatchObject({ kept: 5_000, returned: 5_600 + 5_100 });
     // A small balance is settled with a difference alone.
-    await main.post('/api/eshop-settlements', { eshopId: market, date: '2026-11-27', difference: -5_100, differenceReason: 'Netted off' }).expect(201);
+    await main.post('/api/eshop-payments', { eshopId: market, date: '2026-11-27', difference: 5_100, differenceReason: 'Netted off' }).expect(201);
     expect((await get<EshopAccount>(main, `/api/eshops/${market}/account`)).balance.owed).toBe(0);
+  });
+});
+
+describe('goods on e-shops', () => {
+  let shop: number;
+  let dress: ProductDetail;
+  let shirt: ProductDetail;
+  const delivery = { address: 'Peace Avenue 1', phone: '9900 1122', fee: 0 };
+
+  beforeEach(async () => {
+    shop = (await main.post('/api/eshops', { name: 'ShopMN', currencyCode: 'USD', commission: { kind: 'percent', value: 800 } }).expect(201)).body.id;
+    dress = await product({ title: 'Evening dress', sellingPrice: 100_000, costPrice: 40_000 });
+    shirt = await product({ title: 'Shirt', sellingPrice: 50_000, costPrice: 20_000 });
+    await main
+      .post('/api/stock/adjustments', { date: '2026-11-27', locationId: ids.store, lines: [dress, shirt].map((p) => ({ variantId: variant(p), quantity: 5, unitCost: 1_000 })) })
+      .expect(201);
+  });
+
+  it('lists goods at a price of their own, sells them at it on the e-shop and at the store price in the store', async () => {
+    await main.put(`/api/products/${dress.id}/listings/${shop}`, { listed: true, price: 110_000 }).expect(200);
+    await main.put(`/api/products/${shirt.id}/listings/${shop}`, { listed: true }).expect(200);
+    expect(await get<ProductListing[]>(main, `/api/products/${dress.id}/listings`)).toMatchObject([{ eshopId: shop, eshopName: 'ShopMN', listed: true, price: 110_000 }]);
+    // The e-shop order is at the e-shop's price, with its commission on that price.
+    const online = await sell({ channel: 'eshop', eshop: { eshopId: shop, orderNo: 'MN-1' }, delivery, lines: [{ variantId: variant(dress), quantity: 1 }, { variantId: variant(shirt), quantity: 1 }] });
+    expect(online.lines.map((line) => [line.title, line.listPrice, line.commission])).toEqual([
+      ['Evening dress', 110_000, 8_800],
+      ['Shirt', 50_000, 4_000],
+    ]);
+    // The goods stay in the store and sell there at the store price.
+    const inStore = await sell({ lines: [{ variantId: variant(dress), quantity: 1 }], payments: [cash(100_000)] });
+    expect(inStore.lines[0]).toMatchObject({ listPrice: 100_000 });
+
+    const goods = await get<EshopListings>(main, `/api/eshops/${shop}/listings?month=2026-11`);
+    expect(goods.rows.map((row) => [row.title, row.price, row.onHand, row.value, row.soldThisMonth, row.amountThisMonth, row.soldElsewhereThisMonth, row.lastSold])).toEqual([
+      ['Evening dress', 110_000, 3, 330_000, 1, 110_000, 1, '2026-11-27'],
+      ['Shirt', null, 4, 200_000, 1, 50_000, 0, '2026-11-27'],
+    ]);
+    expect(goods.totals).toEqual({ products: 2, onHand: 7, value: 530_000, soldThisMonth: 2, amountThisMonth: 160_000 });
+    expect((await get<EshopListings>(main, `/api/eshops/${shop}/listings?month=2026-10`)).totals).toMatchObject({ soldThisMonth: 0, amountThisMonth: 0 });
+    // The clerk gets the e-shop's prices for the sale screen, but can't change them.
+    const clerk = await setUpClerk(t, main);
+    expect(await get<Record<string, number>>(clerk, `/api/eshops/${shop}/prices`)).toEqual({ [dress.id]: 110_000 });
+    await clerk.put(`/api/products/${dress.id}/listings/${shop}`, { listed: true, price: 1 }).expect(403);
+    await clerk.get(`/api/eshops/${shop}/listings`).expect(403);
+  });
+
+  it('keeps the price history and the price when goods are taken off, and lists nothing on a switched-off e-shop', async () => {
+    await main.put(`/api/products/${dress.id}/listings/${shop}`, { listed: true, price: 110_000 }).expect(200);
+    await main.put(`/api/products/${dress.id}/listings/${shop}`, { listed: true, price: 120_000 }).expect(200);
+    await main.put(`/api/products/${dress.id}/listings/${shop}`, { listed: false, price: 120_000 }).expect(200);
+    expect((await get<EshopListings>(main, `/api/eshops/${shop}/listings`)).rows).toEqual([]);
+    expect(await get<ProductListing[]>(main, `/api/products/${dress.id}/listings`)).toMatchObject([{ listed: false, price: 120_000 }]);
+    // Taken off, it sells on the e-shop at the store price.
+    const online = await sell({ channel: 'eshop', eshop: { eshopId: shop }, delivery, lines: [{ variantId: variant(dress), quantity: 1 }] });
+    expect(online.lines[0]).toMatchObject({ listPrice: 100_000 });
+    const history = await get<PriceChange[]>(main, `/api/products/${dress.id}/price-history`);
+    expect(history.filter((row) => row.eshopName === 'ShopMN').map((row) => row.sellingPrice)).toEqual([120_000, 110_000]);
+    // Switched off, an e-shop takes no new listings.
+    const eshop = await get<Record<string, unknown>>(main, `/api/eshops/${shop}`);
+    await main.put(`/api/eshops/${shop}`, { ...eshop, active: false }).expect(200);
+    await main.put(`/api/products/${shirt.id}/listings/${shop}`, { listed: true }).expect(409);
   });
 });

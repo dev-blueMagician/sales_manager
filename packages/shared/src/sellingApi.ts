@@ -117,9 +117,11 @@ export interface SaleDetail extends SaleSummary {
   returns: Array<{ id: number; number: string; date: string; credit: number }>;
   /** Why it can't be voided now, or null (FR-S9). */
   voidBlock: string | null;
-  /** Admin only, for an e-shop order: its commission (with any on the delivery fee), its fee per order, and what the e-shop owes for it (FR-E4). */
+  /** Admin only, for an e-shop order: its commission (with any on the delivery fee) and its fee per order, which the store owes the e-shop (FR-E4). */
   eshopCommission?: number;
   eshopOrderFee?: number;
+  /** An e-shop order from before e-shops became introducers: the e-shop took the money, and owed this for it (Admin only). */
+  paidToEshop?: boolean;
   eshopDue?: number;
 }
 

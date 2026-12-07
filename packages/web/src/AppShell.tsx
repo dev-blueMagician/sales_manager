@@ -27,6 +27,7 @@ import {
   RollbackOutlined,
   ScheduleOutlined,
   ShoppingOutlined,
+  TagsOutlined,
   ShoppingCartOutlined,
   WalletOutlined,
   AccountBookOutlined,
@@ -73,6 +74,7 @@ import { SupplierAccountPage } from './pages/buying/SupplierAccountPage';
 import { ConsignmentAgeingPage, ConsignorAccountPage, ConsignorsPage } from './pages/consignment/ConsignorsPages';
 import { ConsignmentReceiptPage, ConsignmentReceiptsPage, ConsignorReturnsPage, NewConsignmentReceiptPage, NewConsignorReturnPage } from './pages/consignment/ReceiptsPages';
 import { EshopAccountPage, EshopAccountsPage } from './pages/eshops/EshopAccountsPages';
+import { EshopGoodsPage } from './pages/eshops/EshopGoodsPage';
 import { AccountsPage, ExpensesPage, MoneyMovementsPage } from './pages/money/MoneyPages';
 import { ReportPage, ReportsPage } from './pages/reports/ReportsPages';
 import { DayClosePage } from './pages/selling/DayClosePage';
@@ -174,6 +176,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
             label: t('shell.eshops'),
             children: [
               { key: '/eshops', icon: <GlobalOutlined />, label: t('shell.eshopList') },
+              { key: '/eshop-goods', icon: <TagsOutlined />, label: t('shell.eshopGoods') },
               { key: '/eshop-accounts', icon: <DollarOutlined />, label: t('shell.eshopAccounts') },
             ],
           },
@@ -210,7 +213,7 @@ export function AppShell({ status }: { status: StatusResponse }) {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Layout.Sider breakpoint="lg" collapsedWidth={56} theme="light" width={220} style={{ borderRight: '1px solid #f0f0f0' }}>
+      <Layout.Sider breakpoint="lg" collapsedWidth={56} theme="light" width={220} style={{ borderRight: '1px solid var(--sm-border-secondary)' }}>
         <Typography.Title level={5} style={{ padding: '16px 16px 8px', margin: 0 }} ellipsis>
           {status.storeName ?? t('app.name')}
         </Typography.Title>
@@ -275,6 +278,8 @@ export function AppShell({ status }: { status: StatusResponse }) {
                 <Route path="/settings/selling" element={<SalesSettingsPage />} />
                 <Route path="/eshops" element={<EshopsPage />} />
                 <Route path="/eshop-accounts" element={<EshopAccountsPage />} />
+                <Route path="/eshop-goods" element={<EshopGoodsPage />} />
+                <Route path="/eshop-goods/:id" element={<EshopGoodsPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/reports/:key" element={<ReportPage />} />
                 <Route path="/money/movements" element={<MoneyMovementsPage />} />

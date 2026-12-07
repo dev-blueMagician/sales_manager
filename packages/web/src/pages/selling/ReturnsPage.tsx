@@ -130,7 +130,7 @@ export function ReturnsPage() {
           api.post('/returns', {
             ...returnBody(),
             approvalId: ids.at(-1) ?? null,
-            refunds: eshopName ? [] : refunds.filter((r) => r.amount).map((r) => ({ methodId: r.methodId, currencyCode: r.currencyCode, amount: r.amount })),
+            refunds: refunds.filter((r) => r.amount).map((r) => ({ methodId: r.methodId, currencyCode: r.currencyCode, amount: r.amount })),
           }),
         );
         if (done) reset();
@@ -149,9 +149,10 @@ export function ReturnsPage() {
   };
 
   const cashCurrencies = (currencies.data ?? []).filter((currency) => currency.active).map((currency) => currency.code);
-  // An e-shop order: the e-shop refunds its customer, so no money is paid back here and there is no exchange (FR-E5).
-  const eshopName = withoutSale ? null : (sale.data?.eshopName ?? null);
-  const ready = chosen.length > 0 && reasonId !== undefined && chosen.every((line) => line.saleLineId !== null || (line.unitRefund !== null && !Number.isNaN(line.unitRefund)));
+  // An e-shop order is refunded like any sale (FR-E5). One from before e-shops became introducers was paid to the
+  // e-shop, which refunds its customer: the server refuses it, so it can't be returned here.
+  const legacyEshop = !withoutSale && sale.data?.paidToEshop === true ? sale.data.eshopName : null;
+  const ready = legacyEshop === null && chosen.length > 0 && reasonId !== undefined && chosen.every((line) => line.saleLineId !== null || (line.unitRefund !== null && !Number.isNaN(line.unitRefund)));
   return (
     <>
       <PageHeader title={t('customerReturns.title')}>{t('customerReturns.intro')}</PageHeader>
@@ -292,8 +293,8 @@ export function ReturnsPage() {
               <Select placeholder={t('customerReturns.why')} aria-label={t('customerReturns.why')} style={{ width: '100%' }} value={reasonId} onChange={setReasonId} options={(reasons.data ?? []).filter((r) => r.active).map((r) => ({ value: r.id, label: r.name }))} />
               <Input placeholder={t('sale.note')} value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
               <Statistic title={t('customerReturns.credit')} value={money(credit)} />
-              {eshopName && <Alert type="info" showIcon message={t('customerReturns.eshopRefunds', { name: eshopName })} />}
-              {!eshopName && refunds.map((line) => {
+              {legacyEshop && <Alert type="warning" showIcon message={t('customerReturns.eshopRefunds', { name: legacyEshop })} />}
+              {refunds.map((line) => {
                 const method = methods.data?.find((m) => m.id === line.methodId);
                 return (
                   <Space key={line.key} wrap>
@@ -317,15 +318,13 @@ export function ReturnsPage() {
                   </Space>
                 );
               })}
-              {!eshopName && (
-                <Button size="small" icon={<PlusOutlined />} onClick={() => methods.data?.[0] && setRefunds((all) => [...all, { key: `r${all.length + 1}`, methodId: methods.data![0]!.id, currencyCode: home.code, amount: null }])}>
-                  {t('customerReturns.splitRefund')}
-                </Button>
-              )}
-              <Button type="primary" block loading={busy} disabled={!ready} onClick={() => void refund()}>
-                {eshopName ? t('customerReturns.takeBack') : t('customerReturns.refund', { amount: formatMoney(credit, home) })}
+              <Button size="small" icon={<PlusOutlined />} onClick={() => methods.data?.[0] && setRefunds((all) => [...all, { key: `r${all.length + 1}`, methodId: methods.data![0]!.id, currencyCode: home.code, amount: null }])}>
+                {t('customerReturns.splitRefund')}
               </Button>
-              <Button block icon={<SwapOutlined />} disabled={!ready || eshopName !== null} onClick={exchange}>
+              <Button type="primary" block loading={busy} disabled={!ready} onClick={() => void refund()}>
+                {t('customerReturns.refund', { amount: formatMoney(credit, home) })}
+              </Button>
+              <Button block icon={<SwapOutlined />} disabled={!ready} onClick={exchange}>
                 {t('customerReturns.exchange')}
               </Button>
             </Space>

@@ -128,7 +128,7 @@ export function issueStock(
   const info = costInfo(db, move.variantId);
   const available = onHand(db, move.variantId, move.locationId);
   if (!move.allowNegative && available < move.quantity) {
-    throw conflict(`Only ${available} of ${info.sku} ${available === 1 ? 'is' : 'are'} on hand there.`);
+    throw conflict(`Only ${available} of ${info.sku} on hand there.`);
   }
   const value = info.consigned ? 0 : valueOut(info, move.quantity, averageCost(info, info.lastUnitCost ?? info.expectedCost));
   insertMovement(db, clock, actor, move.variantId, move.locationId, -move.quantity, -value, move.kind, move.doc);

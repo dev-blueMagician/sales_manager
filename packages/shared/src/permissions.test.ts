@@ -16,7 +16,7 @@ describe('permissions (FR-A3)', () => {
     expect(can('user', 'costs.view')).toBe(false);
     expect(can('user', 'reports.view')).toBe(false);
     expect(can('user', 'users.manage')).toBe(false);
-    expect(can('user', 'eshops.settlements')).toBe(false);
+    expect(can('user', 'eshops.payments')).toBe(false);
   });
 
   it('needs approval for big discounts, voids and late returns', () => {

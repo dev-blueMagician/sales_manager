@@ -106,7 +106,7 @@ export function useReportFormat() {
       case 'money':
         return column.currency && row ? formatIn(Number(value), String(row[column.currency])) : formatMoney(Number(value), home);
       case 'count':
-        return Number(value).toLocaleString('en-US');
+        return Number(value).toLocaleString('en-US'); // grouped as money is, whatever the language
       case 'percent':
         return `${(Number(value) / 100).toFixed(1)}%`;
       case 'days':
@@ -137,7 +137,7 @@ function periodLabel(key: string, group: ReportGroup, short = false): string {
     case 'day':
       return dayjs(key).format(short ? 'D MMM' : 'D MMM YYYY');
     case 'week':
-      return short ? dayjs(key).format('D MMM') : i18n.t('reports.weekOf', { date: dayjs(key).format('D MMM YYYY') });
+      return short ? dayjs(key).format(i18n.t('dates.dayMonth')) : i18n.t('reports.weekOf', { date: dayjs(key).format(i18n.t('dates.dayMonthYear')) });
     case 'month':
       return dayjs(`${key}-01`).format(short ? 'MMM YY' : 'MMM YYYY');
     default:

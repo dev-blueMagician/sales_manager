@@ -1,6 +1,6 @@
 /**
- * What e-shops owe us (FR-E6, FR-E7): balances, one e-shop's open orders and payments, recording a payment with any
- * bank charges, and the statement.
+ * What the store owes e-shops (FR-E6, FR-E7): the commission on the orders they brought, one e-shop's unpaid orders and
+ * the payments to it, recording a payment, and the statement.
  */
 import { FileExcelOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
-import { formatRate, toHome, type EshopAccount, type EshopBalance, type EshopOpenOrder, type EshopSettlementSummary, type EshopStatement } from '@sm/shared';
+import { formatRate, toHome, type EshopAccount, type EshopBalance, type EshopOpenOrder, type EshopPaymentSummary, type EshopStatement } from '@sm/shared';
 import { api } from '../../api';
 import { MoneyInput, RateInput } from '../../components/DecimalInput';
 import { PageHeader } from '../../components/PageHeader';
@@ -39,10 +39,10 @@ export function EshopAccountsPage() {
         onRow={(row) => ({ onClick: () => navigate(`/eshop-accounts/${row.eshopId}`), style: { cursor: 'pointer' } })}
         columns={[
           { title: t('eshopAccounts.eshop'), dataIndex: 'eshopName' },
-          { title: t('eshopAccounts.owed'), align: 'right', render: (_value, row) => (row.owed < 0 ? <Typography.Text type="secondary">{t('eshopAccounts.weOweIt', { amount: money(-row.owed) })}</Typography.Text> : money(row.owed)) },
+          { title: t('eshopAccounts.owed'), align: 'right', render: (_value, row) => (row.owed < 0 ? <Typography.Text type="secondary">{t('eshopAccounts.itOwesUs', { amount: money(-row.owed) })}</Typography.Text> : money(row.owed)) },
           { title: t('eshopAccounts.openOrders'), dataIndex: 'openOrders', align: 'right' },
           { title: t('eshopAccounts.oldestOpen'), render: (_value, row) => row.oldestOpenDate ?? '—' },
-          { title: t('eshopAccounts.lastPayment'), render: (_value, row) => row.lastSettlementDate ?? '—' },
+          { title: t('eshopAccounts.lastPayment'), render: (_value, row) => row.lastPaymentDate ?? '—' },
         ]}
       />
     </>
@@ -76,9 +76,9 @@ export function EshopAccountPage() {
       <Space direction="vertical" size="large" style={{ width: '100%', maxWidth: 1200 }}>
         {data && (
           <Space size="large" wrap>
-            <Statistic title={data.balance.owed < 0 ? t('eshopAccounts.weOwe') : t('eshopAccounts.owed')} value={money(Math.abs(data.balance.owed))} />
+            <Statistic title={data.balance.owed < 0 ? t('eshopAccounts.owesUs') : t('eshopAccounts.owed')} value={money(Math.abs(data.balance.owed))} />
             <Statistic title={t('eshopAccounts.openOrders')} value={data.balance.openOrders} />
-            <Statistic title={t('eshopAccounts.lastPayment')} value={data.balance.lastSettlementDate ?? '—'} />
+            <Statistic title={t('eshopAccounts.lastPayment')} value={data.balance.lastPaymentDate ?? '—'} />
           </Space>
         )}
         <Card title={t('eshopAccounts.openOrdersTitle')}>
@@ -94,23 +94,22 @@ export function EshopAccountPage() {
               { title: t('eshopAccounts.order'), render: (_value, row) => `${row.saleNumber}${row.orderNo ? ` · ${row.orderNo}` : ''}` },
               { title: t('consignment.date'), dataIndex: 'date' },
               { title: t('sales.total'), align: 'right', render: (_value, row) => money(row.total) },
-              { title: t('eshopAccounts.commission'), align: 'right', render: (_value, row) => money(row.commission) },
-              { title: t('eshopAccounts.due'), align: 'right', render: (_value, row) => money(row.due) },
+              { title: t('eshopAccounts.commission'), align: 'right', render: (_value, row) => money(row.owed) },
               { title: t('eshopAccounts.left'), align: 'right', render: (_value, row) => <strong>{money(row.left)}</strong> },
             ]}
           />
         </Card>
         <Card title={t('eshopAccounts.payments')}>
-          <Table<EshopSettlementSummary>
+          <Table<EshopPaymentSummary>
             rowKey="id"
             size="small"
             pagination={false}
-            dataSource={data?.settlements}
+            dataSource={data?.payments}
             locale={{ emptyText: t('eshopAccounts.noPayments') }}
             columns={[
               { title: t('consignment.number'), dataIndex: 'number' },
               { title: t('consignment.date'), dataIndex: 'date' },
-              { title: t('eshopAccounts.into'), render: (_value, row) => row.accountName ?? '—' },
+              { title: t('eshopAccounts.from'), render: (_value, row) => row.accountName ?? '—' },
               { title: t('consignment.reference'), render: (_value, row) => row.reference ?? '—' },
               { title: t('eshopAccounts.amount'), align: 'right', render: (_value, row) => (row.amount ? formatIn(row.amount, row.currencyCode) : '—') },
               { title: t('eshopAccounts.inHome'), align: 'right', render: (_value, row) => money(row.homeAmount) },
@@ -122,7 +121,7 @@ export function EshopAccountPage() {
                   row.reversedAt ? (
                     <Tag>{t('purchases.reversed')}</Tag>
                   ) : (
-                    <ReverseButton what={row.number} blockedBecause={null} onReverse={(reason) => api.post(`/eshop-settlements/${row.id}/reverse`, { reason }).then(() => account.refetch())} />
+                    <ReverseButton what={row.number} blockedBecause={null} onReverse={(reason) => api.post(`/eshop-payments/${row.id}/reverse`, { reason }).then(() => account.refetch())} />
                   ),
               },
             ]}
@@ -130,13 +129,13 @@ export function EshopAccountPage() {
         </Card>
         <StatementCard eshopId={eshopId} />
       </Space>
-      {paying && data && <SettleDialog eshopId={eshopId} balance={data.balance} onClose={() => setPaying(false)} />}
+      {paying && data && <PayDialog eshopId={eshopId} balance={data.balance} onClose={() => setPaying(false)} />}
       {order !== null && <SaleDrawer id={order} onClose={() => setOrder(null)} />}
     </>
   );
 }
 
-interface SettleValues {
+interface PayValues {
   date: Dayjs;
   accountId: number;
   amount: number | null;
@@ -147,14 +146,14 @@ interface SettleValues {
   note?: string;
 }
 
-function SettleDialog({ eshopId, balance, onClose }: { eshopId: number; balance: EshopBalance; onClose: () => void }) {
+function PayDialog({ eshopId, balance, onClose }: { eshopId: number; balance: EshopBalance; onClose: () => void }) {
   const { t } = useTranslation();
   const home = useHome();
   const money = useMoney();
   const accounts = useMoneyAccounts();
   const currencies = useCurrencies();
   const { busy, run } = useAction();
-  const [form] = Form.useForm<SettleValues>();
+  const [form] = Form.useForm<PayValues>();
   const accountId = Form.useWatch('accountId', form);
   const amount = Form.useWatch('amount', form);
   const rate = Form.useWatch('rate', form);
@@ -164,9 +163,9 @@ function SettleDialog({ eshopId, balance, onClose }: { eshopId: number; balance:
   const currency = currencies.data?.find((item) => item.code === (chosen?.currencyCode ?? home.code));
   const foreign = Boolean(chosen && chosen.currencyCode !== home.code);
   const effectiveRate = foreign ? (rate ?? currency?.rate ?? null) : null;
-  const received = amount && !Number.isNaN(amount) ? (foreign ? (currency && effectiveRate ? toHome(amount, currency.decimals, effectiveRate, home.decimals) : 0) : amount) : 0;
-  const left = balance.owed - received - (difference && !Number.isNaN(difference) ? difference : 0);
-  // The bank account in the e-shop's currency is the usual place it pays into; set once the accounts arrive.
+  const paid = amount && !Number.isNaN(amount) ? (foreign ? (currency && effectiveRate ? toHome(amount, currency.decimals, effectiveRate, home.decimals) : 0) : amount) : 0;
+  const left = balance.owed - paid - (difference && !Number.isNaN(difference) ? difference : 0);
+  // The bank account in the e-shop's currency is the usual one to pay from; set once the accounts arrive.
   useEffect(() => {
     if (form.getFieldValue('accountId')) return;
     const all = (accounts.data ?? []).filter((account) => account.active);
@@ -174,10 +173,10 @@ function SettleDialog({ eshopId, balance, onClose }: { eshopId: number; balance:
     if (bank) form.setFieldValue('accountId', bank.id);
   }, [accounts.data, balance.currencyCode, form]);
   return (
-    <Modal open width={620} title={t('eshopAccounts.settleTitle', { name: balance.eshopName })} okText={t('eshopAccounts.record')} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()}>
-      <Typography.Paragraph>{t('eshopAccounts.owesNow', { amount: money(balance.owed) })}</Typography.Paragraph>
-      <Form<SettleValues>
-        name="eshopSettlement"
+    <Modal open width={620} title={t('eshopAccounts.payTitle', { name: balance.eshopName })} okText={t('eshopAccounts.record')} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()}>
+      <Typography.Paragraph>{t('eshopAccounts.weOweNow', { amount: money(balance.owed) })}</Typography.Paragraph>
+      <Form<PayValues>
+        name="eshopPayment"
         form={form}
         layout="vertical"
         requiredMark={false}
@@ -185,7 +184,7 @@ function SettleDialog({ eshopId, balance, onClose }: { eshopId: number; balance:
         onFinish={(values) =>
           run(
             () =>
-              api.post('/eshop-settlements', {
+              api.post('/eshop-payments', {
                 eshopId,
                 date: values.date.format('YYYY-MM-DD'),
                 accountId: values.amount ? values.accountId : null,
@@ -204,7 +203,7 @@ function SettleDialog({ eshopId, balance, onClose }: { eshopId: number; balance:
           <Form.Item name="date" label={t('consignment.date')} rules={[{ required: true }]}>
             <DatePicker allowClear={false} disabledDate={(day) => day.isAfter(dayjs(), 'day')} />
           </Form.Item>
-          <Form.Item name="accountId" label={t('eshopAccounts.into')}>
+          <Form.Item name="accountId" label={t('eshopAccounts.from')}>
             <Select style={{ width: 220 }} options={usable.map((account) => ({ value: account.id, label: `${account.name} · ${account.currencyCode}` }))} />
           </Form.Item>
           <Form.Item name="amount" label={t('eshopAccounts.amount')}>
@@ -252,11 +251,11 @@ function StatementCard({ eshopId }: { eshopId: number }) {
     downloadXlsx(`${data.eshopName} ${data.from ?? ''} ${data.to ?? ''}`.trim(), [
       {
         title: t('eshopAccounts.statement'),
-        headings: [t('consignment.date'), t('consignment.what'), t('consignment.document'), t('supplierAccount.description'), t('sales.total'), t('eshopAccounts.commission'), t('supplierAccount.increase'), t('supplierAccount.decrease'), t('supplierAccount.balance')],
+        headings: [t('consignment.date'), t('consignment.what'), t('consignment.document'), t('supplierAccount.description'), t('sales.total'), t('eshopAccounts.kept'), t('supplierAccount.increase'), t('supplierAccount.decrease'), t('supplierAccount.balance')],
         formats: ['text', 'text', 'text', 'text', 'money', 'money', 'money', 'money', 'money'],
         rows: [
           [null, t('supplierAccount.opening'), null, null, null, null, null, null, data.opening / 10 ** home.decimals],
-          ...data.rows.map((row) => [row.date, t(`eshopAccounts.kinds.${row.kind}`), `${row.number}${row.orderNo ? ` · ${row.orderNo}` : ''}`, row.description, units(row.total), units(row.commission), units(row.increase), units(row.decrease), row.balance / 10 ** home.decimals]),
+          ...data.rows.map((row) => [row.date, t(`eshopAccounts.kinds.${row.kind}`), `${row.number}${row.orderNo ? ` · ${row.orderNo}` : ''}`, row.description, units(row.total), units(row.kept), units(row.increase), units(row.decrease), row.balance / 10 ** home.decimals]),
           [null, t('eshopAccounts.closing'), null, null, null, null, null, null, data.closing / 10 ** home.decimals],
         ],
       },
@@ -286,9 +285,9 @@ function StatementCard({ eshopId }: { eshopId: number }) {
           <Space size="large" wrap style={{ marginBottom: 16 }}>
             <Statistic title={t('eshopAccounts.totals.orders')} value={money(data.totals.orders)} />
             <Statistic title={t('eshopAccounts.totals.commission')} value={money(data.totals.commission)} />
-            <Statistic title={t('eshopAccounts.totals.returns')} value={money(data.totals.returns)} />
-            {data.totals.fees > 0 && <Statistic title={t('eshopAccounts.totals.fees')} value={money(data.totals.fees)} />}
-            <Statistic title={t('eshopAccounts.totals.settled')} value={money(data.totals.settled)} />
+            <Statistic title={t('eshopAccounts.totals.returned')} value={money(data.totals.returned)} />
+            {data.totals.kept > 0 && <Statistic title={t('eshopAccounts.totals.kept')} value={money(data.totals.kept)} />}
+            <Statistic title={t('eshopAccounts.totals.paid')} value={money(data.totals.paid)} />
           </Space>
           <Table
             rowKey={(row) => `${row.kind}-${row.number}-${row.balance}`}
@@ -301,7 +300,7 @@ function StatementCard({ eshopId }: { eshopId: number }) {
               { title: t('consignment.document'), render: (_value, row) => `${row.number}${row.orderNo ? ` · ${row.orderNo}` : ''}` },
               { title: t('supplierAccount.description'), render: (_value, row) => row.description ?? '' },
               { title: t('sales.total'), align: 'right', render: (_value, row) => amount(row.total) },
-              { title: t('eshopAccounts.commission'), align: 'right', render: (_value, row) => amount(row.commission) },
+              { title: t('eshopAccounts.kept'), align: 'right', render: (_value, row) => amount(row.kept) },
               { title: t('supplierAccount.increase'), align: 'right', render: (_value, row) => amount(row.increase) },
               { title: t('supplierAccount.decrease'), align: 'right', render: (_value, row) => amount(row.decrease) },
               { title: t('supplierAccount.balance'), align: 'right', render: (_value, row) => money(row.balance) },

@@ -224,7 +224,7 @@ export function createMoneyAccount(db: Db, clock: Clock, actor: Actor, input: z.
 
 export function updateMoneyAccount(db: Db, id: number, input: z.infer<typeof updateMoneyAccountSchema>): AccountRow {
   const account = getMoneyAccount(db, id);
-  if (!account) throw notFound('That account');
+  if (!account) throw notFound('That money account');
   if (input.active === false) {
     if (account.kind === 'cash') throw conflict('A cash drawer is switched off with its currency.');
     const methods = db.prepare('SELECT name FROM payment_methods WHERE account_id = ? AND active = 1').all(id) as Array<{ name: string }>;
@@ -246,7 +246,7 @@ export function updateMoneyAccount(db: Db, id: number, input: z.infer<typeof upd
 
 export function deleteMoneyAccount(db: Db, id: number): void {
   const account = getMoneyAccount(db, id);
-  if (!account) throw notFound('That account');
+  if (!account) throw notFound('That money account');
   if (account.kind === 'cash') throw conflict('A cash drawer is removed with its currency.');
   removeUnused(db, 'This account has been used, so it can only be switched off.', () => {
     db.prepare('DELETE FROM money_accounts WHERE id = ?').run(id);

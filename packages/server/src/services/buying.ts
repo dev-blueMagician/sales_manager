@@ -3,9 +3,15 @@
  * pays which purchase. What we owe a supplier, per currency, is always
  *   purchases - payments - returns + refunds received,
  * and equals the open purchases less the credits not yet used (FR-P3).
+ *
+ * A payment can leave an account in another currency than the purchases it pays (paying a purchase in CNY with US
+ * dollars in cash, say): it then pays off the amount converted at the day's rates, or what the supplier agreed. Its
+ * currency and amount are always what it pays off; what left the account is kept beside them.
  */
 import {
   allocate,
+  convertCurrency,
+  impliedRate,
   toHome,
   type Allocation,
   type DocumentQuery,
@@ -19,6 +25,7 @@ import {
   type SupplierBalance,
   type SupplierCredit,
   type SupplierPaymentInput,
+  type SupplierPaymentPart,
   type SupplierPaymentSummary,
   type SupplierReturnInput,
   type SupplierReturnReason,
@@ -29,7 +36,7 @@ import { isoUtc, localDate, type Clock } from '../clock';
 import type { Db } from '../db/database';
 import { conflict, invalid, notFound } from '../errors';
 import type { Actor } from './audit';
-import { activeCurrency, addAccountEntry, documentRate, homeCurrency, usableAccount } from './money';
+import { activeCurrency, addAccountEntry, documentRate, getCurrency, getMoneyAccount, homeCurrency, usableAccount } from './money';
 import { addDays, made, nextNumber } from './records';
 import { getLocation, goodsLeftSince, issueStock, locationId, receiveStock, reverseMovements } from './stock';
 
@@ -120,7 +127,7 @@ export function postPurchase(db: Db, clock: Clock, actor: Actor, input: Purchase
   const currency = activeCurrency(db, input.currencyCode);
   const home = homeCurrency(db)!;
   const rate = documentRate(db, currency.code, input.date, input.rate);
-  if (input.paidNow) usableAccount(db, input.paidNow.accountId, currency.code, 'paidNow.accountId');
+  input.payments.forEach((part, index) => activeAccount(db, part.accountId, `payments.${index}.accountId`));
   input.lines.forEach((line, index) => {
     const variant = db
       .prepare('SELECT p.owner_supplier_id FROM variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?')
@@ -169,18 +176,27 @@ export function postPurchase(db: Db, clock: Clock, actor: Actor, input: Purchase
       insertLine.run(id, line.variantId, line.quantity, line.unitCost, lineTotals[index], values[index]);
       receiveStock(db, clock, actor, { variantId: line.variantId, locationId: store, quantity: line.quantity, value: values[index]!, kind: 'purchase', doc });
     });
-    if (input.paidNow) {
-      createSupplierPayment(db, clock, actor, {
-        supplierId: seller.id,
-        date: input.date,
-        accountId: input.paidNow.accountId,
-        amount: input.paidNow.amount,
-        rate,
-        reference: input.paidNow.reference,
-        note: `Paid with ${number}`,
-        allocations: [{ purchaseId: id, amount: Math.min(input.paidNow.amount, total) }],
-      });
-    }
+    // Each payment pays this purchase first; anything over is a credit with the supplier, used below.
+    input.payments.forEach((part: SupplierPaymentPart, index) => {
+      paySupplier(
+        db,
+        clock,
+        actor,
+        {
+          supplierId: seller.id,
+          date: input.date,
+          accountId: part.accountId,
+          amount: part.amount,
+          rate: part.rate,
+          currencyCode: currency.code,
+          settles: part.settles,
+          reference: part.reference,
+          note: `Paid with ${number}`,
+          allocations: null,
+        },
+        { debtRate: rate, payFirst: id, field: `payments.${index}` },
+      );
+    });
     applyCredits(db, clock, actor, seller.id, currency.code);
     return id;
   })();
@@ -376,38 +392,84 @@ export function reversePurchase(db: Db, clock: Clock, actor: Actor, id: number, 
 
 // ---- Payments to suppliers (FR-P3) ----
 
-export function createSupplierPayment(db: Db, clock: Clock, actor: Actor, input: SupplierPaymentInput): number {
-  const payee = supplier(db, input.supplierId);
-  const accountRow = db.prepare('SELECT currency_code FROM money_accounts WHERE id = ?').get(input.accountId) as { currency_code: string } | undefined;
-  if (!accountRow) throw fieldError('accountId', 'No such account');
-  const currency = accountRow.currency_code;
-  usableAccount(db, input.accountId, currency);
-  const rate = documentRate(db, currency, input.date, input.rate);
+function activeAccount(db: Db, accountId: number, field: string) {
+  const account = getMoneyAccount(db, accountId);
+  if (!account || account.active !== 1) throw fieldError(field, 'Not an active account');
+  return account;
+}
 
-  return db.transaction(() => {
-    const number = nextNumber(db, 'PAY', input.date);
-    const result = db
-      .prepare(
-        `INSERT INTO supplier_payments (number, supplier_id, payment_date, account_id, currency_code, amount, rate, reference, note,
-           created_at, created_by, created_device)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(number, payee.id, input.date, input.accountId, currency, input.amount, rate, input.reference, input.note, ...made(clock, actor));
-    const id = Number(result.lastInsertRowid);
-    addAccountEntry(db, clock, actor, { accountId: input.accountId, amount: -input.amount, kind: 'supplier_payment', doc: { type: 'supplier_payment', id, date: input.date } });
-    if (input.allocations) {
-      let left = input.amount;
-      input.allocations.forEach((allocation, index) => {
-        checkAllocation(db, payee.id, currency, allocation.purchaseId, allocation.amount, `allocations.${index}.amount`);
-        if (allocation.amount > left) throw fieldError(`allocations.${index}.amount`, 'More than the payment');
-        insertAllocation(db, clock, actor, allocation.purchaseId, { kind: 'payment', id }, allocation.amount);
-        left -= allocation.amount;
-      });
+export function createSupplierPayment(db: Db, clock: Clock, actor: Actor, input: SupplierPaymentInput): number {
+  return db.transaction(() => paySupplier(db, clock, actor, input, {}))();
+}
+
+/**
+ * A payment to a supplier from one account. In the account's currency, or in another one (`currencyCode`, the
+ * currency of the purchases it pays): it then pays off `settles`, or the amount converted at the rates; `debtRate` is
+ * the rate of that currency to use (a purchase's own), otherwise the day's.
+ */
+function paySupplier(
+  db: Db,
+  clock: Clock,
+  actor: Actor,
+  input: SupplierPaymentInput,
+  options: { debtRate?: number; payFirst?: number; field?: string },
+): number {
+  const field = (name: string) => (options.field ? `${options.field}.${name}` : name);
+  const payee = supplier(db, input.supplierId);
+  const account = activeAccount(db, input.accountId, field('accountId'));
+  const accountCurrency = getCurrency(db, account.currency_code)!;
+  const currency = input.currencyCode ? activeCurrency(db, input.currencyCode, field('currencyCode')) : accountCurrency;
+  const accountRate = documentRate(db, accountCurrency.code, input.date, input.rate);
+  let amount = input.amount;
+  let rate = currency.code === accountCurrency.code ? (options.debtRate ?? accountRate) : 0;
+  if (currency.code !== accountCurrency.code) {
+    if (input.settles !== null) {
+      // What the supplier agreed it pays off: the rate it worked out at.
+      amount = input.settles;
+      rate = impliedRate(input.amount, { decimals: accountCurrency.decimals, rate: accountRate }, amount, currency.decimals);
     } else {
-      spendCredit(db, clock, actor, payee.id, currency, { kind: 'payment', id, left: input.amount });
+      rate = options.debtRate ?? documentRate(db, currency.code, input.date, null);
+      amount = convertCurrency(input.amount, { decimals: accountCurrency.decimals, rate: accountRate }, { decimals: currency.decimals, rate });
+      if (amount <= 0) throw fieldError(field('amount'), 'Too little to pay anything off');
     }
-    return id;
-  })();
+  }
+  const crossCurrency = currency.code !== accountCurrency.code;
+
+  const number = nextNumber(db, 'PAY', input.date);
+  const result = db
+    .prepare(
+      `INSERT INTO supplier_payments (number, supplier_id, payment_date, account_id, currency_code, amount, rate, account_currency, account_amount,
+         reference, note, created_at, created_by, created_device)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      number,
+      payee.id,
+      input.date,
+      input.accountId,
+      currency.code,
+      amount,
+      rate,
+      crossCurrency ? accountCurrency.code : null,
+      crossCurrency ? input.amount : null,
+      input.reference,
+      input.note,
+      ...made(clock, actor),
+    );
+  const id = Number(result.lastInsertRowid);
+  addAccountEntry(db, clock, actor, { accountId: input.accountId, amount: -input.amount, kind: 'supplier_payment', doc: { type: 'supplier_payment', id, date: input.date } });
+  if (input.allocations) {
+    let left = amount;
+    input.allocations.forEach((allocation, index) => {
+      checkAllocation(db, payee.id, currency.code, allocation.purchaseId, allocation.amount, `allocations.${index}.amount`);
+      if (allocation.amount > left) throw fieldError(`allocations.${index}.amount`, 'More than the payment');
+      insertAllocation(db, clock, actor, allocation.purchaseId, { kind: 'payment', id }, allocation.amount);
+      left -= allocation.amount;
+    });
+  } else {
+    spendCredit(db, clock, actor, payee.id, currency.code, { kind: 'payment', id, left: amount }, options.payFirst);
+  }
+  return id;
 }
 
 function checkAllocation(db: Db, supplierId: number, currency: string, purchaseId: number, amount: number, field: string): void {
@@ -464,6 +526,8 @@ interface PaymentRow {
   account_name: string;
   currency_code: string;
   amount: number;
+  account_currency: string | null;
+  account_amount: number | null;
   left: number;
   reference: string | null;
   note: string | null;
@@ -481,6 +545,8 @@ function toPayment(db: Db, row: PaymentRow): SupplierPaymentSummary {
     accountName: row.account_name,
     currencyCode: row.currency_code,
     amount: row.amount,
+    accountCurrencyCode: row.account_currency,
+    accountAmount: row.account_amount,
     unallocated: row.reversed_at ? 0 : row.left,
     reference: row.reference,
     note: row.note,
@@ -515,7 +581,7 @@ export function getSupplierPayment(db: Db, id: number): SupplierPaymentSummary {
 /** Reverses a payment entered by mistake: the money goes back into the account and its allocations are undone. */
 export function reverseSupplierPayment(db: Db, clock: Clock, actor: Actor, id: number, reason: string): string {
   return db.transaction(() => {
-    const row = db.prepare('SELECT number, account_id, amount, reversed_at FROM supplier_payments WHERE id = ?').get(id) as
+    const row = db.prepare('SELECT number, account_id, ifnull(account_amount, amount) AS amount, reversed_at FROM supplier_payments WHERE id = ?').get(id) as
       | { number: string; account_id: number; amount: number; reversed_at: string | null }
       | undefined;
     if (!row) throw notFound('That payment');

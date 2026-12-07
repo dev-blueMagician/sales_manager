@@ -222,13 +222,24 @@ function profitParts(db: Db, range: Range, group: ReportGroup | null): Map<strin
   add(all(`SELECT ${p('s.sale_date')} AS period, sum(l.cost) AS value FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE s.status = 'completed' AND s.sale_date BETWEEN ? AND ? GROUP BY period`, from, to), 'cogs');
   add(all(`SELECT ${p('r.return_date')} AS period, sum(l.cost) AS value FROM return_lines l JOIN customer_returns r ON r.id = l.return_id WHERE r.return_date BETWEEN ? AND ? GROUP BY period`, from, to), 'cogs', -1);
   // E-shops: the commission and fee on each order, less what came back with returned goods, plus what they kept on
-  // returns and failed deliveries, and payment differences written off (FR-E4 to FR-E6).
+  // returns and failed deliveries, and payment differences (FR-E4 to FR-E6). A difference settles what the store owes
+  // without money, so it lowers the cost; before e-shops became introducers (eshop_entries, migration 9) a difference
+  // settled what an e-shop owed us, so it was a cost.
   add(all(`SELECT ${p('s.sale_date')} AS period, sum(eshop_commission + eshop_order_fee) AS value FROM sales s WHERE status = 'completed' AND channel = 'eshop' AND sale_date BETWEEN ? AND ? GROUP BY period`, from, to), 'eshopFees');
   add(all(`SELECT ${p('r.return_date')} AS period, sum(l.commission) AS value FROM return_lines l JOIN customer_returns r ON r.id = l.return_id WHERE r.return_date BETWEEN ? AND ? GROUP BY period`, from, to), 'eshopFees', -1);
   add(
     all(
       `SELECT ${p('e.business_date')} AS period, sum(e.fee + CASE WHEN e.kind = 'failed' THEN s.eshop_order_fee ELSE 0 END - CASE WHEN e.kind = 'difference' THEN e.amount ELSE 0 END) AS value
        FROM eshop_entries e LEFT JOIN sales s ON s.id = e.sale_id WHERE e.kind IN ('return', 'failed', 'difference') AND e.business_date BETWEEN ? AND ? GROUP BY period`,
+      from,
+      to,
+    ),
+    'eshopFees',
+  );
+  add(
+    all(
+      `SELECT ${p('e.business_date')} AS period, sum(e.kept + CASE WHEN e.kind = 'failed' THEN s.eshop_order_fee ELSE 0 END + CASE WHEN e.kind = 'difference' THEN e.amount ELSE 0 END) AS value
+       FROM eshop_commission_entries e LEFT JOIN sales s ON s.id = e.sale_id WHERE e.kind IN ('return', 'failed', 'difference') AND e.business_date BETWEEN ? AND ? GROUP BY period`,
       from,
       to,
     ),
@@ -584,22 +595,23 @@ function eshopsReport(db: Db, query: ReportQuery): Body {
            - (SELECT ifnull(sum(l.refund), 0) FROM return_lines l JOIN customer_returns r ON r.id = l.return_id JOIN sales s ON s.id = r.sale_id WHERE s.eshop_id = e.id AND r.return_date BETWEEN @from AND @to) AS net,
          (SELECT ifnull(sum(s.eshop_commission + s.eshop_order_fee), 0) FROM sales s WHERE s.eshop_id = e.id AND s.status = 'completed' AND s.sale_date BETWEEN @from AND @to)
            - (SELECT ifnull(sum(l.commission), 0) FROM return_lines l JOIN customer_returns r ON r.id = l.return_id JOIN sales s ON s.id = r.sale_id WHERE s.eshop_id = e.id AND r.return_date BETWEEN @from AND @to)
-           + (SELECT ifnull(sum(x.fee), 0) FROM eshop_entries x WHERE x.eshop_id = e.id AND x.business_date BETWEEN @from AND @to) AS commission,
-         (SELECT ifnull(sum(-x.amount), 0) FROM eshop_entries x WHERE x.eshop_id = e.id AND x.kind IN ('settlement', 'difference', 'settlement_reversal') AND x.business_date BETWEEN @from AND @to) AS settled,
-         (SELECT ifnull(sum(x.amount), 0) FROM eshop_entries x WHERE x.eshop_id = e.id) AS owed
+           + (SELECT ifnull(sum(x.fee), 0) FROM eshop_entries x WHERE x.eshop_id = e.id AND x.business_date BETWEEN @from AND @to)
+           + (SELECT ifnull(sum(x.kept), 0) FROM eshop_commission_entries x WHERE x.eshop_id = e.id AND x.business_date BETWEEN @from AND @to) AS commission,
+         (SELECT ifnull(sum(-x.amount), 0) FROM eshop_commission_entries x WHERE x.eshop_id = e.id AND x.kind IN ('payment', 'difference', 'payment_reversal') AND x.business_date BETWEEN @from AND @to) AS paid,
+         (SELECT ifnull(sum(x.amount), 0) FROM eshop_commission_entries x WHERE x.eshop_id = e.id) AS owed
        FROM eshops e ORDER BY net DESC, e.name`,
     )
     .all({ from: query.from, to: query.to }) as Array<Row & { id: number }>;
-  const shown = rows.filter((row) => row.orders || row.owed || row.settled).map(({ id: _id, ...row }) => row);
+  const shown = rows.filter((row) => row.orders || row.owed || row.paid).map(({ id: _id, ...row }) => row);
   const totals: Row = { eshop: null };
-  for (const key of ['orders', 'items', 'returnedItems', 'net', 'commission', 'settled', 'owed']) totals[key] = sum(shown, key);
+  for (const key of ['orders', 'items', 'returnedItems', 'net', 'commission', 'paid', 'owed']) totals[key] = sum(shown, key);
   return {
     ...base(query, null),
     figures: [],
     sections: [
       {
         key: 'eshops',
-        columns: [col('eshop', 'text'), col('orders', 'count'), col('items', 'count'), col('returnedItems', 'count'), col('net', 'money'), col('commission', 'money'), col('settled', 'money'), col('owed', 'money')],
+        columns: [col('eshop', 'text'), col('orders', 'count'), col('items', 'count'), col('returnedItems', 'count'), col('net', 'money'), col('commission', 'money'), col('paid', 'money'), col('owed', 'money')],
         rows: shown,
         totals,
         chart: { label: 'eshop', values: ['net', 'commission'], type: 'bar' },
@@ -1048,11 +1060,12 @@ export interface Assets {
   cash: number;
   otherAccounts: number;
   stock: number;
-  eshopsOwe: number;
   courierCash: number;
   assets: number;
   suppliersOwed: number;
   consignorsOwed: number;
+  /** The commission the store owes e-shops. */
+  eshopsOwed: number;
   liabilities: number;
   netAssets: number;
   accounts: Array<{ name: string; kind: string; currency: string; amount: number; home: number }>;
@@ -1073,22 +1086,22 @@ export function assetsAt(db: Db, date: string): Assets {
   const cash = accounts.filter((account) => account.kind === 'cash').reduce((total, account) => total + account.home, 0);
   const otherAccounts = accounts.filter((account) => account.kind !== 'cash').reduce((total, account) => total + account.home, 0);
   const stock = one('SELECT ifnull(sum(value), 0) AS n FROM stock_movements WHERE business_date <= @date');
-  const eshopsOwe = one('SELECT ifnull(sum(amount), 0) AS n FROM eshop_entries WHERE business_date <= @date');
   const courierCash =
     one("SELECT ifnull(sum(home_amount), 0) AS n FROM sale_payments WHERE kind = 'cod' AND business_date <= @date") -
     one('SELECT ifnull(sum(cash_amount + fees_kept), 0) AS n FROM courier_handovers WHERE handover_date <= @date');
   const suppliersOwed = suppliersOwedAt(db, date).total;
   const consignorsOwed = one('SELECT ifnull(sum(amount), 0) AS n FROM consignor_entries WHERE business_date <= @date');
-  const assets = cash + otherAccounts + stock + eshopsOwe + courierCash;
-  const liabilities = suppliersOwed + consignorsOwed;
-  return { cash, otherAccounts, stock, eshopsOwe, courierCash, assets, suppliersOwed, consignorsOwed, liabilities, netAssets: assets - liabilities, accounts };
+  const eshopsOwed = one('SELECT ifnull(sum(amount), 0) AS n FROM eshop_commission_entries WHERE business_date <= @date');
+  const assets = cash + otherAccounts + stock + courierCash;
+  const liabilities = suppliersOwed + consignorsOwed + eshopsOwed;
+  return { cash, otherAccounts, stock, courierCash, assets, suppliersOwed, consignorsOwed, eshopsOwed, liabilities, netAssets: assets - liabilities, accounts };
 }
 
 function assetsReport(db: Db, query: ReportQuery): Body {
   const now = assetsAt(db, query.to);
   const compare = comparison(query);
   const before = compare ? assetsAt(db, compare.to) : null;
-  const lines = ['cash', 'otherAccounts', 'stock', 'eshopsOwe', 'courierCash', 'assets', 'suppliersOwed', 'consignorsOwed', 'liabilities', 'netAssets'];
+  const lines = ['cash', 'otherAccounts', 'stock', 'courierCash', 'assets', 'suppliersOwed', 'consignorsOwed', 'eshopsOwed', 'liabilities', 'netAssets'];
   // The trend: the end of each month in the range, at most three years of them.
   const ends = periodKeys(query.from, query.to, 'month')
     .slice(-36)

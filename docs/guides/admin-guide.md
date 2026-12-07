@@ -102,9 +102,13 @@ needed your approval.
 ## 5. Buying and stock
 
 - **Buying → Purchases**: what you bought, on credit or paid in part, with any discount and extra costs such as
-  shipping. Stock goes up, and each item's average cost is worked out again.
-- **Buying → Supplier payments**: paying suppliers. The supplier's page shows what you owe, what is overdue, and a
-  statement to print or export to Excel.
+  shipping. Stock goes up, and each item's average cost is worked out again. To pay at once, click **Add a payment**
+  once for each part: for example some from the cash drawer and the rest from the bank. Each part is paid in its
+  account's currency; when that isn't the purchase's, the app works out what it pays off at the day's rates, or you
+  type what the supplier agreed.
+- **Buying → Supplier payments**: paying suppliers later, from any account. **Pays purchases in** chooses which
+  purchases a payment from an account in another currency pays off. The supplier's page shows what you owe, what is
+  overdue, and a statement to print or export to Excel.
 - **Buying → Returns to suppliers**: goods sent back, against a credit note or a refund.
 - **Stock → Stock on hand**, **Damaged goods** (you decide what happens to each: repaired, sold as damaged at a lower
   price, written off, or given back to its consignor) and **Stock counts** (scan everything on the shelves; differences are posted when you confirm).
@@ -131,11 +135,24 @@ Consignors are suppliers whose goods you sell for them.
 
 ## 7. E-shops
 
-The clerk enters e-shop orders on the sale screen. Each order adds what the e-shop owes the store: the price less
-its commission. When the e-shop pays, record it in **E-shops → What they owe**: choose the e-shop, click
-**Record a payment**, and note any bank charges as written off.
+E-shops only advertise your goods and pass on orders. The customer pays the store, usually in cash to the courier on
+delivery, and you pay each e-shop its commission later.
 
-![What an e-shop owes](images/admin-eshop.png)
+- **Listing goods**: on a product's page, tick **Listed** for each e-shop that shows it, and type its **Price
+  there** if it differs from the store's. Or open **E-shops → Goods on e-shops**, choose the e-shop and click **Add
+  goods** to list several at once. Listed goods stay in the store and can still be sold at the counter.
+- **Goods on e-shops** also shows, for the month you choose, how many of each item are in the store, how many sold
+  through that e-shop and elsewhere, and for how much. Change a price or take an item off from there, and export
+  the list to Excel.
+- **Orders**: the clerk enters them on the sale screen like a delivery, with the e-shop chosen. Items are priced at
+  the e-shop's price.
+- **Paying the commission**: **E-shops → Commission owed** shows what you owe each e-shop and for which orders.
+  Choose the e-shop, click **Record a payment**, and note any discount the e-shop gives, or bank charges, as written
+  off. Goods that come back take their commission off what you owe.
+
+![The goods on an e-shop](images/admin-eshop-goods.png)
+
+![The commission owed to an e-shop](images/admin-eshop.png)
 
 ## 8. Money and reports
 
@@ -196,6 +213,10 @@ page. **Make it again** to start over.
 - **Settings → Audit log**: who did what, and when. It keeps no customers' personal details.
 - If you forget the Admin password, click **Forgot password?** on the sign-in page and call the vendor with the
   code it shows.
+- **My account → Language and appearance**: English, Chinese or Russian, a light or dark theme (or as Windows is
+  set), the accent colour, compact spacing, large text and the corners. Each person's choice is kept with their
+  account and applies on either PC. Before signing in, the language can be changed under the sign-in box.
+- To look at or change the data with Navicat 16, follow the [Navicat guide](navicat-guide.md), and back up first.
 
 ![Accounts](images/admin-users.png)
 

@@ -47,38 +47,38 @@ export interface EshopOrderTotals {
   /** All the commission: the lines' and the delivery fee's. */
   commission: number;
   orderFee: number;
-  /** What the e-shop owes us for the order: everything the customer paid it, less its commission and fee (FR-E4). */
-  due: number;
+  /** What the store owes the e-shop for bringing the order: its commission and its fee per order (FR-E4). */
+  owed: number;
 }
 
 /**
- * An e-shop order's commission and what the e-shop owes for it (FR-E4). Each line has the rule that won for it
- * (product, then category, then the e-shop's default); a % is taken on the line's price after discounts.
+ * An e-shop order's commission, which the store owes the e-shop (FR-E4). The customer pays the store, as for any
+ * delivery; the e-shop only brought the order. Each line has the rule that won for it (product, then category, then
+ * the e-shop's default); a % is taken on the line's price after discounts.
  */
 export function eshopOrder(lines: ReadonlyArray<{ net: number; quantity: number; rule: CommissionRule }>, deliveryFee: number, terms: EshopTerms): EshopOrderTotals {
   const lineCommissions = lines.map((line) => commissionFor(line.rule, line.net, line.quantity));
   const deliveryCommission = terms.commissionOnDelivery && terms.rule.kind === 'percent' ? percentOf(deliveryFee, terms.rule.value) : 0;
   const commission = lineCommissions.reduce((sum, value) => sum + value, 0) + deliveryCommission;
-  const goods = lines.reduce((sum, line) => sum + line.net, 0);
-  return { lineCommissions, deliveryCommission, commission, orderFee: terms.orderFee, due: goods + deliveryFee - commission - terms.orderFee };
+  return { lineCommissions, deliveryCommission, commission, orderFee: terms.orderFee, owed: commission + terms.orderFee };
 }
 
 /**
- * Goods of an e-shop order coming back (FR-E5, D3): the e-shop no longer owes their price less their commission, and
- * any part of that commission it keeps is a fee to us. `change` is what the e-shop's balance changes by.
+ * Goods of an e-shop order coming back (FR-E5, D3): the store no longer owes their commission, except the part the
+ * e-shop keeps on returns. `change` is what the store's debt to the e-shop changes by.
  */
-export function eshopReturn(refund: number, commission: number, returnKeepBasisPoints: number): { kept: number; change: number } {
+export function eshopReturn(commission: number, returnKeepBasisPoints: number): { kept: number; change: number } {
   const kept = percentOf(commission, returnKeepBasisPoints);
-  return { kept, change: -(refund - commission) - kept };
+  return { kept, change: -(commission - kept) };
 }
 
 /**
  * A failed delivery of an e-shop order (FR-E5): the whole order comes back. The e-shop keeps its order fee, and the
- * part of the lines' commission it keeps on returns; the commission on the delivery fee goes back with the fee.
+ * part of the lines' commission it keeps on returns; the commission on the delivery fee goes with the fee.
  */
-export function eshopFailed(order: { due: number; orderFee: number; lineCommission: number }, returnKeepBasisPoints: number): { kept: number; change: number } {
+export function eshopFailed(order: { owed: number; orderFee: number; lineCommission: number }, returnKeepBasisPoints: number): { kept: number; change: number } {
   const kept = percentOf(order.lineCommission, returnKeepBasisPoints);
-  return { kept, change: -(order.due + order.orderFee) - kept };
+  return { kept, change: -(order.owed - order.orderFee - kept) };
 }
 
 // ---- Input ----
@@ -141,32 +141,43 @@ export const consignorPayoutSchema = z.object({
 export type ConsignorPayoutInput = z.infer<typeof consignorPayoutSchema>;
 
 /**
- * Money an e-shop pays us (FR-E6), into an account in any currency, at the day's rate unless the Admin types one. A
- * difference, such as bank charges, is written off with a reason; with nothing received, a difference alone settles
- * a small balance.
+ * The store paying an e-shop its commission (FR-E6), from an account in any currency, at the day's rate unless the
+ * Admin types one. A difference, such as an amount the e-shop let go, is written off with a reason; with nothing
+ * paid, a difference alone settles a small balance.
  */
-export const eshopSettlementSchema = z
+export const eshopPaymentSchema = z
   .object({
     eshopId: idSchema,
     date: dateSchema,
     accountId: idSchema.nullable().default(null),
     amount: moneySchema.default(0),
     rate: rateSchema,
-    /** In the home currency; more than 0 settles more than was received. */
+    /** In the home currency; more than 0 settles more of what is owed than was paid. */
     difference: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).default(0),
     differenceReason: text(200),
     reference: text(60),
     note: text(500),
   })
   .refine((value) => value.amount > 0 || value.difference !== 0, { message: 'More than 0', path: ['amount'] })
-  .refine((value) => (value.amount > 0) === (value.accountId !== null), { message: 'Pick the account the money went into', path: ['accountId'] })
+  .refine((value) => (value.amount > 0) === (value.accountId !== null), { message: 'Pick the account the money is paid from', path: ['accountId'] })
   .refine((value) => value.difference === 0 || value.differenceReason !== null, { message: 'Say why', path: ['differenceReason'] });
-export type EshopSettlementInput = z.infer<typeof eshopSettlementSchema>;
+export type EshopPaymentInput = z.infer<typeof eshopPaymentSchema>;
+
+/**
+ * A product listed on an e-shop (goods management on e-shops): ticked as listed, with the price it has there. The
+ * goods stay in the store and can still be sold there at the store price.
+ */
+export const eshopListingSchema = z.object({
+  listed: z.boolean(),
+  /** In the home currency; null: the store price. */
+  price: moneySchema.nullable().default(null),
+});
+export type EshopListingInput = z.infer<typeof eshopListingSchema>;
 
 export const partnerStatementQuerySchema = z.object({
   from: dateSchema.optional(),
   to: dateSchema.optional(),
 });
 
-/** Settlements of one e-shop, or of all of them. */
-export const eshopSettlementQuerySchema = documentQuerySchema.extend({ eshopId: z.coerce.number().int().positive().optional() });
+/** Payments to one e-shop, or to all of them. */
+export const eshopPaymentQuerySchema = documentQuerySchema.extend({ eshopId: z.coerce.number().int().positive().optional() });
